@@ -4,7 +4,7 @@
 
 > **Branch Structure**
 > - **`blenderproc` (this branch):** The `main` baseline **plus** the distractor/hindrance and loose-tube extension described in [Distractor and loose-tube extension](#distractor-and-loose-tube-extension-this-branch): two unlabelled translucent Eppendorf distractor meshes (`stl_models/distractors/`), a second 1,000-image 80/10/10 dataset (`dataset_blenderproc/`), a second trained model (`weights/blenderproc/`), and its results and cross-evaluation against the baseline (`results/blenderproc/`).
-> - **`controlnet`:** Built on this branch — diffusion realism stage (EXR geometry passes → SD1.5 Multi-ControlNet img2img stylization with label-safe fg-keep compositing); best real score **56.56% mAP50–95**.
+> - **`controlnet`:** Built on this branch — diffusion realism stage (EXR geometry passes → SD1.5 Multi-ControlNet img2img stylization with label-safe fg-keep compositing); real score **52.01 ± 2.26% mAP50–95** (mean ± std over 10 training seeds).
 > - **`main`:** Clean v2 CAD/STL procedural Blender baseline (`blender/generate_synthetic_dataset.py`), 4 STL labware meshes (`stl_models/`), 1,000-image 80/10/10 split (`dataset/`), trained YOLOv8n-OBB weights (`weights/`), and complete training/validation/test results and previews (`results/baseline/`).
 > - **`dev`:** Active development branch for upcoming Sim2Real improvements (Docker reproducibility, further scene variation).
 > - **`legacy-v1`:** Archived v1 Blender HTTP Server pipeline, the 4,000-image `YOLO_Main_Dataset`, the 50-epoch `ur16e_main_run_4000-3` training run (`99.5% mAP@50`), and `predict-12` test predictions.
@@ -817,7 +817,7 @@ The publication audit reports dataset integrity and asset sizes. `prepare_public
 
 ## Limitations and next experiments
 
-1. **No real-camera evaluation.** The next priority is a labeled, session-separated set from the intended robot camera, bench, and lighting. Synthetic holdout scores alone do not establish Sim2Real performance.
+1. **One public real-camera source.** Real-camera transfer is measured on the 282-frame `dataset/real_test/`; a capture-level benchmark is on `controlnet`. Every real score comes from a single public dataset, `ABC-iRobotics/LabWare_Items`. A labelled, session-separated set from the intended robot camera, bench, and lighting is still needed.
 2. **Shared assets and renderer.** All splits use the same four CAD models and procedural rendering system. This is not an unseen-geometry benchmark.
 3. **Limited sample size.** Each holdout contains only 100 images. Multiple instances within an image are correlated; the tables are point estimates, not statistical certification of a deployment failure rate.
 4. **Approximate annotations.** Vertex-sampled visibility, see-through rather than refracted visibility rays, frame-area filtering, and coordinate clamping at image borders can differ from a manually defined visible silhouette.
