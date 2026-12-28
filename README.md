@@ -9,8 +9,8 @@ This repository develops Sim2Real labware detection as a series of stages, one p
 | Branch | Stage | What it adds on top of the previous | Headline result |
 |---|---|---|---|
 | **`main`** (this branch) | Clean synthetic baseline | Cycles renders of 4 STL lab items, visible-silhouette min-area OBB labels, frozen 800/100/100 dataset (`dataset/`), baseline model (`weights/`), full results (`results/baseline/`) | 88.29% synthetic test mAP50–95; **37.28% real mAP50–95** |
-| **`blenderproc`** | Scene composition | Unlabelled look-alike **distractors** (pure negatives), **loose tubes** on the bench, procedural **Falcon tube** mesh, ~50% empty rack holes, and the **282-frame real UR16e test set** (`dataset/real_test/`) | **48.91% real mAP50–95** (+11.6 pts) |
-| **`controlnet`** | Appearance realism | Depth/Normal/Object-Index **EXR passes** → SD1.5 Realistic Vision + Multi-ControlNet **img2img stylization** with label-safe foreground compositing | **56.56% real mAP50–95** (+7.7 pts) |
+| **`blenderproc`** | Scene composition | Unlabelled look-alike **distractors** (pure negatives), **loose tubes** on the bench, procedural **Falcon tube** mesh, ~50% empty rack holes, and the **282-frame real UR16e test set** (`dataset/real_test/`) | **48.91% real mAP50–95** (+11.6 pts; single seed-42 run, trained before the Falcon-tube and empty-hole changes) |
+| **`controlnet`** | Appearance realism | Depth/Normal/Object-Index **EXR passes** → SD1.5 Realistic Vision + Multi-ControlNet **img2img stylization** with label-safe foreground compositing; a capture-level real benchmark (`dataset/real_v2/`) and a synthetic + real mixture study | **52.01 ± 2.26% real mAP50–95** (mean ± std, 10 training seeds; +3.70 pts over the un-stylized control, 10/10 seeds) |
 | **`dev`** | Scratch / experiments | `DEV_ROADMAP.md` Sim2Real task list + an experimental full-1,000-image training run (in-sample, no holdout) | development only |
 | **`legacy-v1`** | Archive | v1 Blender HTTP pipeline, 4,000-image `YOLO_Main_Dataset`, `ur16e_main_run_4000-3` (99.5% mAP50), `predict-12` | historical |
 
@@ -19,7 +19,8 @@ This repository develops Sim2Real labware detection as a series of stages, one p
 - **Labels are computed once, in Blender.** Every stage reuses the same label pipeline — minimum-area rectangles over the *visible* projected silhouette — so a model trained at any stage consumes the same label convention.
 - **`blenderproc` changes *what* is in the scene.** Distractors that look like labware but must never be boxed, tubes lying loose next to the holder, a Falcon-style conical tube matching the real objects, and holes left empty ~50% of the time. It also introduces the shared **real-camera yardstick**: 282 UR16e frames from `ABC-iRobotics/LabWare_Items`.
 - **`controlnet` changes *how* the scene looks.** A frozen diffusion model repaints each render in a photographic style, conditioned on the render's own depth and per-object index map; original pixels are blended back inside the labelled-object masks so the OBB labels stay valid.
-- **The real-world scoreboard** (mAP50–95 on the real test set): **37.28 → 48.91 → 56.56** across the three stages.
+- **The real-world scoreboard** (mAP50–95 on the 282-frame real test set): baseline **37.28%** and distractor model **48.91%** (one seed-42 run each), un-stylized control **48.32 ± 1.64%** and ControlNet fg-keep 0.5 **52.01 ± 2.26%** (10 seeds each). Earlier versions of this page quoted 56.56% for `controlnet`; that is its seed-42 run, the best of the ten.
+- **A few real photos matter more than synthetic volume.** On held-out captures of the same laboratory set-up, 800 synthetic images reach 55.23%, 16 real images 75.05%, 80 real images 81.35% and 800 real images 83.27% (3 seeds each, equal training steps). Adding synthetic images to real ones gave no significant gain. Details are in the `controlnet` README.
 
 ### Published baseline summary
 
@@ -607,7 +608,7 @@ The publication audit reports dataset integrity and asset sizes. `prepare_public
 
 ## Limitations and next experiments
 
-1. **No real-camera evaluation.** The next priority is a labeled, session-separated set from the intended robot camera, bench, and lighting. Synthetic holdout scores alone do not establish Sim2Real performance.
+1. **One public real-camera source.** This branch evaluates on synthetic images only; real-camera results are on `blenderproc` and `controlnet`. Every real score comes from a single public dataset, `ABC-iRobotics/LabWare_Items`. A labelled, session-separated set from the intended robot camera, bench, and lighting is still needed.
 2. **Shared assets and renderer.** All splits use the same four CAD models and procedural rendering system. This is not an unseen-geometry benchmark.
 3. **Limited sample size.** Each holdout contains only 100 images. Multiple instances within an image are correlated; the tables are point estimates, not statistical certification of a deployment failure rate.
 4. **Approximate annotations.** Vertex-sampled visibility, see-through rather than refracted visibility rays, frame-area filtering, and coordinate clamping at image borders can differ from a manually defined visible silhouette.
