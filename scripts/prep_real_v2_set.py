@@ -26,6 +26,11 @@ records the capture assignments, per-split image/instance counts, per-frame
 detail and image SHA256 hashes; the script asserts that no ``dataset_id``
 appears in more than one split.
 
+In a fresh clone ``dataset/real_v2/`` already holds the two published files
+(``data.yaml`` and ``real_v2_manifest.json``). The script then restores only the
+images and labels, leaves the published files untouched, and checks the result
+against the published manifest. It never writes over existing images or labels.
+
 Usage:
     python scripts/prep_real_v2_set.py
 """
@@ -53,14 +58,35 @@ CAPTURE_SPLITS = {
     "test": ["0007", "0009"],
 }
 CONTACT_FRAMES_PER_CAPTURE = 3
+PUBLISHED_FILES = {"data.yaml", "real_v2_manifest.json"}
+
+
+def check_against_published(published, rebuilt):
+    """Return (label/split differences, image files whose bytes differ)."""
+    differences, image_changes = [], []
+    if published["capture_split_assignment"] != rebuilt["capture_split_assignment"]:
+        differences.append("capture split assignment")
+    for split, old in published["splits"].items():
+        old_frames = {f["file"]: f for f in old["frames"]}
+        new_frames = {f["file"]: f for f in rebuilt["splits"][split]["frames"]}
+        for name in sorted(old_frames.keys() | new_frames.keys()):
+            a, b = old_frames.get(name), new_frames.get(name)
+            if a is None or b is None or a["instances"] != b["instances"]:
+                differences.append(f"{split}/{name}")
+            elif a["image_sha256"] != b["image_sha256"]:
+                image_changes.append(f"{split}/{name}")
+    return differences, image_changes
 
 
 def main():
     out = (PROJECT_ROOT / "dataset" / "real_v2").resolve()
-    if out.exists():
+    restoring = out.exists()
+    if restoring and {p.name for p in out.iterdir()} != PUBLISHED_FILES:
         raise FileExistsError(f"refusing to write into existing directory: {out}")
+    manifest_path = out / "real_v2_manifest.json"
+    published = json.loads(manifest_path.read_text(encoding="utf-8")) if restoring else None
     sheet_path = (PROJECT_ROOT / "results" / "real_v2" / "gt_contact_sheet.jpg")
-    if sheet_path.exists():
+    if sheet_path.exists() and not restoring:
         raise FileExistsError(f"refusing to overwrite {sheet_path}")
 
     print(f"loading {HF_REPO} config={HF_CONFIG} (all splits)")
@@ -199,6 +225,18 @@ def main():
         print(f"{split}: {n_images} images, "
               + ", ".join(f"{CLASS_NAMES[k]}={class_counts[k]}" for k in sorted(class_counts)))
 
+    if restoring:
+        differences, image_changes = check_against_published(
+            published, json.loads(json.dumps(manifest)))
+        if differences:
+            raise SystemExit(f"{len(differences)} frames differ from the published manifest, "
+                             f"first: {differences[:5]}. Do not evaluate on this copy.")
+        print("labels and splits match the published manifest")
+        if image_changes:
+            print(f"note: {len(image_changes)} image files have different bytes (SHA256) "
+                  "from the published ones; the image encoder or the source may have changed")
+        return
+
     # ---- data.yaml ----------------------------------------------------------
     yaml_lines = [
         "# Capture-level real UR16e frames from ABC-iRobotics/LabWare_Items (instance_segmentation).",
@@ -213,7 +251,6 @@ def main():
         yaml_lines.append(f"  {k}: {CLASS_NAMES[k]}")
     (out / "data.yaml").write_text("\n".join(yaml_lines) + "\n", encoding="utf-8")
 
-    manifest_path = out / "real_v2_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"manifest -> {manifest_path}")
     print(f"skipped unknown object_names: {manifest['skipped_object_names'] or 'none'}")

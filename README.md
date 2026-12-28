@@ -43,7 +43,6 @@ Keeping 50% of the original rendered pixels inside the labelled-object masks (`f
   - [Published stylized datasets](#published-stylized-datasets)
   - [Results](#results)
   - [Capture-level real benchmark (`dataset/real_v2/`)](#capture-level-real-benchmark-datasetreal_v2)
-  - [Capture-level real benchmark](#capture-level-real-benchmark-datasetreal_v2)
   - [Sim+Real mixture experiment](#simreal-mixture-experiment-mixed_datasets)
   - [Reproducing this stage](#reproducing-this-stage)
 - [Distractor and loose-tube extension (inherited from `blenderproc`)](#distractor-and-loose-tube-extension-inherited-from-blenderproc)
@@ -221,7 +220,7 @@ The rule is applied to each capture's modal per-frame annotation composition (a 
 Only [`data.yaml`](dataset/real_v2/data.yaml) and [`real_v2_manifest.json`](dataset/real_v2/real_v2_manifest.json) (capture report, capture → split assignment, per-frame instances and image SHA256) are published; the ~1.6 GiB of images and labels are rebuilt from the Hugging Face cache by the script. Ground-truth overlays, three frames per capture: [`results/real_v2/gt_contact_sheet.jpg`](results/real_v2/gt_contact_sheet.jpg). `dataset/real_test/` is unchanged and remains the reference for the numbers above.
 
 ```powershell
-python scripts/prep_real_v2_set.py          # refuses to write into an existing dataset/real_v2
+python scripts/prep_real_v2_set.py          # restores the images and labels in a fresh clone; refuses if they already exist
 python scripts/eval_real_test.py --weights weights/controlnet_fg05/best.pt --dataset dataset/real_v2 --output results/real_v2/<new dir>
 ```
 
