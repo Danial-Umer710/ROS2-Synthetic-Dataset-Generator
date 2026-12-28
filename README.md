@@ -6,7 +6,7 @@
 > - **`dev` (this branch):** `main` **plus** `DEV_ROADMAP.md` (the Sim2Real task list) and `results/experiments/stl_synthetic_1000_30ep/` (an experimental in-sample run). Nothing here changes the published baseline; it tracks work that later landed on dedicated branches.
 > - **`main`:** Clean v2 CAD/STL baseline — generator, dataset, baseline weights, and full documentation (repeated below).
 > - **`blenderproc`:** Distractors, loose tubes, Falcon mesh, real-camera test set (48.91% real mAP50–95).
-> - **`controlnet`:** Diffusion stylization stage (56.56% real mAP50–95).
+> - **`controlnet`:** Diffusion stylization stage (52.01 ± 2.26% real mAP50–95, mean ± std over 10 training seeds).
 > - **`legacy-v1`:** Archived v1 pipeline and 4,000-image dataset.
 
 ## What lives on this branch
@@ -20,6 +20,8 @@
 | Docker reproducibility | **Open** | not yet implemented |
 | Real-camera evaluation | Done (added later) | `blenderproc` — `dataset/real_test/`, `eval_real_test.py` |
 | Diffusion/ControlNet realism | Done (added later) | `controlnet` — stylized datasets, fg-keep compositing |
+| Capture-level real benchmark | Done (added later) | `controlnet` — `dataset/real_v2/`, `prep_real_v2_set.py` |
+| Synthetic + real mixtures | Done (added later) | `controlnet` — `mixed_datasets/`, `results/mixed/` |
 
 ### `results/experiments/stl_synthetic_1000_30ep/` — experimental run
 
@@ -578,7 +580,7 @@ The publication audit reports dataset integrity and asset sizes. `prepare_public
 
 ## Limitations and next experiments
 
-1. **No real-camera evaluation.** The next priority is a labeled, session-separated set from the intended robot camera, bench, and lighting. Synthetic holdout scores alone do not establish Sim2Real performance.
+1. **One public real-camera source.** This branch evaluates on synthetic images only; real-camera results are on `blenderproc` and `controlnet`. Every real score comes from a single public dataset, `ABC-iRobotics/LabWare_Items`. A labelled, session-separated set from the intended robot camera, bench, and lighting is still needed.
 2. **Shared assets and renderer.** All splits use the same four CAD models and procedural rendering system. This is not an unseen-geometry benchmark.
 3. **Limited sample size.** Each holdout contains only 100 images. Multiple instances within an image are correlated; the tables are point estimates, not statistical certification of a deployment failure rate.
 4. **Approximate annotations.** Vertex-sampled visibility, see-through rather than refracted visibility rays, frame-area filtering, and coordinate clamping at image borders can differ from a manually defined visible silhouette.
