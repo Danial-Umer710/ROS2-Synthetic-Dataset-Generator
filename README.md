@@ -1098,7 +1098,9 @@ The complete 100-image prediction record, including polygon coordinates in pixel
 
 You can generate, split, train and test in one Docker image. It uses the GPU, keeps the published files read-only, and writes new output to `runs/docker/`. The ControlNet stage is not included yet.
 
-The build, a 4-image Blender render on CUDA, and the `weights/best.pt` evaluations on the synthetic test split and the 282 real photos are tested and match the published scores. Training and the full 1,000-image pipeline are **not tested in Docker yet**.
+The build, a 4-image Blender render on CUDA, and the `weights/best.pt` evaluations on the synthetic test split and the 282 real photos are tested and match the published scores.
+
+The full pipeline is also tested: rendering 1,000 images, splitting, training for 30 epochs and the final test took 65 minutes on an RTX 4050 Laptop GPU. The new model scored 88.94% mAP50–95 on validation, 87.76% on its synthetic test split and 48.56% on the 282 real photos. This is **one run**, to check that Docker works. The real photo score is inside the range of the 10-seed un-stylized control (48.32 ± 1.64%, range 45.75–51.04%).
 
 See [DOCKER.md](DOCKER.md) for all commands.
 

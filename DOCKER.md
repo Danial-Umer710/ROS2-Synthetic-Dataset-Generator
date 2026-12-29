@@ -15,12 +15,24 @@ Tested on 2026-12-29 with Windows, Docker Desktop (WSL2), an RTX 4050 Laptop GPU
 | Test 2: Blender renders 4 images with 4 samples | Tested | Passed on **CUDA** |
 | Test 3: `weights/best.pt` on the synthetic test split | Tested | 88.2868% mAP50-95, same as published |
 | Real photo test: `weights/best.pt` on 282 photos | Tested | 37.2769% mAP50-95, same as published |
-| Render 1,000 images with 64 samples | **Not tested yet** | - |
-| Split a new dataset | **Not tested yet** | - |
-| Training | **Not tested yet** | - |
-| The full pipeline from start to end | **Not tested yet** | - |
+| Render 1,000 images with 64 samples | Tested | Passed on **CUDA** in 49 minutes |
+| Split a new dataset | Tested | 800/100/100, check passed |
+| Training for 30 epochs | Tested | Passed in 13 minutes |
+| The full pipeline from start to end | Tested | Passed in 65 minutes |
 
-The save function for a failed training was tested only with small dummy containers, not with a real training run.
+The save function worked after the real training run. For a **failed** training, it was tested only with small dummy containers.
+
+### Scores of the full pipeline model
+
+These scores are from **one run** with one training seed. They show that the Docker pipeline works. They are not a new published result.
+
+| Test of the new `best.pt` | Images | mAP50-95 |
+|---|---:|---:|
+| Validation split of the new dataset | 100 | 88.94% |
+| Synthetic test split of the new dataset | 100 | 87.76% |
+| Real photos (`dataset/real_test/`) | 282 | 48.56% |
+
+The closest published result is the un-stylized control: 48.32 +/- 1.64% on the same real photos, from 10 training seeds (range 45.75% to 51.04%). The Docker result is inside this range. One run cannot show that Docker is better or worse.
 
 ## What you need
 
@@ -131,9 +143,10 @@ $test = "test-" + (Get-Date -Format "yyyyMMdd-HHmmss")
 }
 ```
 
-## 4. Full pipeline (not tested yet)
+## 4. Full pipeline
 
 This renders 1,000 images, splits them, trains for 30 epochs and tests the new model once.
+It took 65 minutes on the test computer.
 It stops if any step fails, or if Blender chooses the CPU. The render log is saved as `render.log`.
 
 The new images are not the same as the published `dataset/`: the current generator also adds Falcon tubes, loose tubes and distractors. Do not compare the new score directly with 88.29%.
