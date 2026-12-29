@@ -1,0 +1,9 @@
+# Block everything, then allow only what the image needs.
+# Datasets, .git, .venv, runs, results and weights stay out, including new ones.
+*
+!requirements.txt
+!blender/
+!scripts/
+!stl_models/
+**/__pycache__/
+**/*.pyc

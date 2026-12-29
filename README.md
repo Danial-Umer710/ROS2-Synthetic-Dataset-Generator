@@ -6,7 +6,7 @@
 > - **`controlnet` (this branch):** The `blenderproc` pipeline **plus** the diffusion realism stage described in [ControlNet realism stage](#controlnet-realism-stage-this-branch): EXR geometry passes exported from Blender (`--export-passes`), Multi-ControlNet img2img stylization (`scripts/controlnet_stylize.py`), label-safe foreground compositing, two stylized 1,000-image datasets (`dataset_controlnet/`, `dataset_controlnet_fg05/`), two trained models (`weights/controlnet/`, `weights/controlnet_fg05/`), and their synthetic + real-camera evaluations (`results/controlnet/`). Best real-world result to date: fg-keep 0.5 averages **52.01 ± 2.26% mAP50–95 over 10 training seeds** on 282 real UR16e frames (vs 48.32 ± 1.64% for the identical-scene un-stylized control; paired gain +3.70 ± 2.48 pts, 10/10 seed wins, p = 0.001).
 > - **`blenderproc`:** The `main` baseline **plus** distractor/hindrance objects and loose tubes (see [Distractor and loose-tube extension](#distractor-and-loose-tube-extension-inherited-from-blenderproc)), a second dataset (`dataset_blenderproc/`), a second model (`weights/blenderproc/`), and the real-camera Sim2Real benchmark (`dataset/real_test/`).
 > - **`main`:** Clean v2 CAD/STL procedural Blender baseline, 1,000-image 80/10/10 split (`dataset/`), trained YOLOv8n-OBB weights (`weights/`), complete results (`results/baseline/`).
-> - **`dev`:** Active development branch for upcoming Sim2Real improvements (Docker reproducibility, further scene variation).
+> - **`dev`:** Active development branch for upcoming Sim2Real improvements (further scene variation).
 > - **`legacy-v1`:** Archived v1 Blender HTTP Server pipeline, the 4,000-image `YOLO_Main_Dataset`, the 50-epoch `ur16e_main_run_4000-3` training run (`99.5% mAP@50`), and `predict-12` test predictions.
 
 This project connects STL geometry, procedural Blender rendering, geometry-derived oriented bounding-box (OBB) annotations, diffusion-based appearance transfer, and YOLOv8n-OBB training. Its intended application is laboratory perception for a UR16e robot. Each published experiment uses **1,000 synthetic images**, a fixed **800/100/100 train/validation/test split**, and a fresh **30-epoch** fine-tuning run from the original DOTA-pretrained `yolov8n-obb.pt`.
@@ -53,6 +53,7 @@ Keeping 50% of the original rendered pixels inside the labelled-object masks (`f
 - [Training and evaluation protocol](#training-and-evaluation-protocol)
 - [Experimental results](#experimental-results)
 - [Qualitative results](#qualitative-results)
+- [Docker](#docker)
 - [Reproducibility](#reproducibility)
 - [Limitations and next experiments](#limitations-and-next-experiments)
 - [Provenance and licensing](#provenance-and-licensing)
@@ -652,13 +653,17 @@ results/controlnet/                This branch:
   stylized_test_eval{,_fg05}/      Same-domain stylized holdout evaluations
   real_world_eval{,_fg05,_plain}/  Real-test metrics + all 282 prediction overlays
   seed_repeats/                    Seeds 0-8 of plain and fg-keep 0.5 on real_test + 10-seed summary.json
-results/real_v2/                   All 23 checkpoints on the real_v2 test captures: metrics.json each, summary.json, gt_contact_sheet.jpg
   smoke_passes_grid.jpg + .json    Pass-vs-label QA contact sheet
   stylize_grid_comparison.jpg      Strength grid 0.35/0.45/0.55 at fg-keep 1.0 (shown above)
   s045_fg100_manifest.json  s045_fg050_manifest.json   Frozen stylization params + per-frame seeds
+results/real_v2/                   All 23 checkpoints on the real_v2 test captures: metrics.json each, summary.json, gt_contact_sheet.jpg
 smoke_controlnet/vram_probe.json   GPU memory/speed probe of the diffusion pipeline
 requirements.txt                   Base ML environment (torch 2.5.1+cu121, ultralytics, ...)
 requirements-controlnet.txt        Diffusion pins: diffusers 0.40.0 / transformers 5.16.1 / OpenEXR
+DOCKER.md                          How to build, test and run the project with Docker
+Dockerfile                         Ubuntu 24.04 + Blender 4.3.2 + PyTorch cu121 image
+docker-compose.yml                 GPU access, read-only published files, output to runs/docker
+.dockerignore                      Keeps datasets, weights, runs and .git out of the image
 .gitattributes
 .gitignore
 ```
@@ -1088,6 +1093,14 @@ Inference processed all **100** test images. These ten previews were selected wi
 | ![Test 000867](results/baseline/test/previews/000867.png) | ![Test 000954](results/baseline/test/previews/000954.png) |
 
 The complete 100-image prediction record, including polygon coordinates in pixels, is available in [`results/baseline/test/predictions.json`](results/baseline/test/predictions.json).
+
+## Docker
+
+You can generate, split, train and test in one Docker image. It uses the GPU, keeps the published files read-only, and writes new output to `runs/docker/`. The ControlNet stage is not included yet.
+
+The build, a 4-image Blender render on CUDA, and the `weights/best.pt` evaluations on the synthetic test split and the 282 real photos are tested and match the published scores. Training and the full 1,000-image pipeline are **not tested in Docker yet**.
+
+See [DOCKER.md](DOCKER.md) for all commands.
 
 ## Reproducibility
 

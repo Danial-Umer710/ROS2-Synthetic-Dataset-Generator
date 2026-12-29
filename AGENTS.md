@@ -1,6 +1,21 @@
 # Project operating notes
 
+## Rules for all AI agents
+
+- Never commit or push until Danial has seen the diff and said yes.
+- Never change, overwrite or regenerate the published datasets. Never delete datasets or runs.
+- Use a new output folder for every run.
+- Choose settings with validation data only, never test data.
+- Run only one GPU job at a time (6 GB GPU).
+- Report the exact command and its real output. Never guess a score.
+- Do not change the `legacy-v1` branch.
+- Use simple English and clear steps.
+- Never add co-author lines or AI tool names to commits, code or docs.
+
+## Project details
+
 - Work from the project root. The measured Windows environment uses Python 3.12.9, Blender 4.3.2, Ultralytics 8.4.127, PyTorch 2.5.1+cu121, torchvision 0.20.1+cu121, OpenCV, NumPy, and PyYAML. The local CUDA device 0 is the NVIDIA GeForce RTX 4050 Laptop GPU. Pinned ML dependencies are in requirements.txt; install the CUDA wheels as documented in README.md.
+- Docker (commands in `DOCKER.md`): always use the container name `ur16e-gpu` so only one GPU job runs, write only to `runs/docker/` (`/app/output` in the container), and expect Blender to use CUDA, not OptiX. CPU is a failure.
 - The STL-generated dataset uses classes `0: Tube_Holder`, `1: Glass_Tube`, `2: Slide_Holder`, `3: Eppendorf_Rack`. Legacy datasets elsewhere in the repository have different mappings.
 - `python scripts/yolo_dataset_splitter.py --dataset dataset --check` audits the frozen 800/100/100 split, image/label hashes, decoded-pixel uniqueness, and distinct split paths. Without a mode flag it performs a dry run; `--apply` creates/completes a split without deleting image/label data. It intentionally validates exactly 1,000 nonempty-label, 640-square images.
 - Portable `dataset/data.yaml` omits `path`; scripts pass its absolute filename so Ultralytics resolves the root from the YAML location. Do not substitute a working-directory-dependent `path: .`.

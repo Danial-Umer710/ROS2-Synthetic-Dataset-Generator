@@ -1,0 +1,53 @@
+# Run every job with "--name ur16e-gpu": Docker refuses a second container with
+# the same name, so two GPU jobs cannot run at once.
+name: ur16e
+
+x-readonly: &readonly
+  type: bind
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  lab:
+    build: .
+    image: ur16e-labware:cu121-blender4.3.2
+    init: true
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      # Published files: read-only.
+      - <<: *readonly
+        source: ./dataset
+        target: /app/dataset
+      - <<: *readonly
+        source: ./dataset_blenderproc
+        target: /app/dataset_blenderproc
+      - <<: *readonly
+        source: ./dataset_controlnet
+        target: /app/dataset_controlnet
+      - <<: *readonly
+        source: ./dataset_controlnet_fg05
+        target: /app/dataset_controlnet_fg05
+      - <<: *readonly
+        source: ./weights
+        target: /app/weights
+      - <<: *readonly
+        source: ./results
+        target: /app/results
+      - <<: *readonly
+        source: ./yolov8n-obb.pt
+        target: /app/yolov8n-obb.pt
+      # New output: the only writable mount. Create runs/docker on the host first.
+      - type: bind
+        source: ./runs/docker
+        target: /app/output
+        bind:
+          create_host_path: false
