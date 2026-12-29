@@ -192,6 +192,7 @@ assets/*.jpg
 !/stl_models/Slide_holder.stl
 !/stl_models/eppendorf_tarto.stl
 !/stl_models/Falcon_Tube.stl
+!/stl_models/Slide_Holder_Open.stl
 /weights/*
 !/weights/best.pt
 !/weights/last.pt

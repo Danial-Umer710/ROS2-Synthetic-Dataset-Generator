@@ -55,6 +55,8 @@ Quick smoke test (5 fast frames into a scratch folder), then eyeball the labels:
 Flags: --stl-dir --out-dir --num-images --start-index --resolution --samples
        --engine {cycles,eevee} --label-mode {visible,amodal} --seed
        --textures-dir --hdri-dir --overwrite --scene-json
+       --realistic-tubes --solid-slide-holder --glass-slide (new looks, all off by default)
+       --open-slide-holder --skirted-tubes --clear-rack (new shapes, all off by default)
 Frames are seeded individually, so re-running with the same --seed reproduces the same
 frames and a crashed run can be resumed (existing frames are skipped unless --overwrite).
 """
@@ -173,6 +175,35 @@ PLASTIC_PALETTE = [               # typical lab-rack colours (linear RGB)
     (0.90, 0.70, 0.05), (0.02, 0.02, 0.02), (0.85, 0.30, 0.03), (0.35, 0.05, 0.60), (0.40, 0.40, 0.42),
 ]
 
+# Optional looks (--realistic-tubes, --solid-slide-holder, --glass-slide). They are all off by
+# default and draw from their own random generators, so they never move the camera, the lights
+# or an existing object. Ranges are deliberately wider than the few real objects seen so far.
+TUBE_MILK_RANGE = (0.15, 0.55)               # opacity of one tube wall
+TUBE_INK_PALETTE = [(0.03, 0.10, 0.45), (0.02, 0.02, 0.03), (0.05, 0.25, 0.50), (0.35, 0.03, 0.03),
+                    (0.03, 0.22, 0.10)]      # printed scale (linear RGB): blue, black, light blue, red, green
+TUBE_SCALE_PROB = 0.85
+TUBE_LABEL_PROB = 0.75
+TUBE_LABEL_TEXT_PROB = 0.4                   # share of the labels that carry printed lines
+SLIDE_SIZE = (0.076, 0.026, 0.001)           # standard microscope slide (metres)
+SLIDE_PAPER_RANGE = (0.014, 0.026)           # length of the paper on each end
+SLIDE_STAIN_PROB = 0.75
+SLIDE_MAX_DIST = 0.20
+SLIDE_FRAME_MARGIN = 0.05                    # keep the slide centre this far inside the image
+
+# Optional shapes (--open-slide-holder, --skirted-tubes, --clear-rack), also off by default.
+OPEN_HOLDER_FILE = "Slide_Holder_Open.stl"   # made by scripts/generate_open_slide_holder.py
+SKIRTED_TUBE_FILE = "Tube.stl"               # 50 ml tube with a flat skirt around the cone
+SKIRTED_EXTRA_TUBES = 2                      # loose tubes on top of the usual three
+SKIRTED_TUBE_COUNT_RANGE = (2, 5)
+SKIRTED_POSES = (("lying", 0.70), ("upright", 0.15), ("inverted", 0.15))
+SKIRTED_HIDE_PROB = 0.5                      # share of loose tubes placed behind an opaque object
+SKIRTED_HIDDEN_RANGE = (0.15, 0.75)          # how much of such a tube must be covered
+SKIRTED_MAX_DIST = 0.16                      # metres beyond the rack footprint
+LAYOUT_CLEARANCE = 0.003
+GLIMPSE_RADIUS = 0.008                       # new shapes: when less than this share of the surface around
+GLIMPSE_MIN_SHARE = 0.25                     # a visible point is visible, the point must fill a real pixel
+RACK_MILK_RANGE = (0.08, 0.24)               # opacity of one wall of the clear rack
+
 # Labelling
 MIN_VISIBLE_FRACTION = 0.25       # drop labels for objects mostly outside the frame
 MIN_BOX_AREA = 2e-5               # normalised area (~8 px^2 at 640x640); drops edge-on slivers
@@ -216,6 +247,20 @@ def parse_args():
     p.add_argument("--export-passes", action="store_true",
                    help="also write Depth (Z), Normal and Object-Index EXR passes to <out>/passes/ "
                         "(ControlNet conditioning; Cycles only). Labels and geometry are unchanged.")
+    p.add_argument("--realistic-tubes", action="store_true",
+                   help="milky plastic tubes with a printed scale and a white label (default: clear glass)")
+    p.add_argument("--solid-slide-holder", action="store_true",
+                   help="solid beige slide holder that hides what is behind it (default: clear glass)")
+    p.add_argument("--glass-slide", action="store_true",
+                   help="add one unlabelled glass microscope slide with paper ends")
+    p.add_argument("--open-slide-holder", action="store_true",
+                   help="open slide holder with slotted walls, standing as in real photos "
+                        "(use with --solid-slide-holder for the beige plastic)")
+    p.add_argument("--skirted-tubes", action="store_true",
+                   help="50 ml tubes with a flat skirt; more loose tubes, lying, cap up or cap down, "
+                        "some partly hidden (use with --realistic-tubes for the see-through skirt)")
+    p.add_argument("--clear-rack", action="store_true",
+                   help="clear plastic Eppendorf rack instead of solid glass")
     return p.parse_args(argv)
 
 
@@ -734,6 +779,566 @@ def setup_render(S, args):
 
 
 # =============================================================================== #
+# 4b. OPTIONAL LOOKS (all off by default)                                         #
+# =============================================================================== #
+
+class NodeMath:
+    """Small helper that writes shader maths as function calls."""
+
+    def __init__(self, nt):
+        self.nt = nt
+
+    def node(self, kind, **settings):
+        node = self.nt.nodes.new(kind)
+        for key, value in settings.items():
+            setattr(node, key, value)
+        return node
+
+    def put(self, socket, value):
+        if isinstance(value, bpy.types.NodeSocket):
+            self.nt.links.new(value, socket)
+        else:
+            socket.default_value = value
+
+    def op(self, operation, *values):
+        node = self.node("ShaderNodeMath", operation=operation)
+        for socket, value in zip(node.inputs, values):
+            self.put(socket, value)
+        return node.outputs[0]
+
+    def between(self, value, low, high):
+        return self.op("MULTIPLY", self.op("GREATER_THAN", value, low), self.op("LESS_THAN", value, high))
+
+    def color(self, factor, a, b):
+        node = self.node("ShaderNodeMix", data_type="RGBA")
+        self.put(node.inputs[0], factor)
+        self.put(node.inputs[6], a)
+        self.put(node.inputs[7], b)
+        return node.outputs[2]
+
+    def shader(self, factor, a, b):
+        node = self.node("ShaderNodeMixShader")
+        self.put(node.inputs[0], factor)
+        self.nt.links.new(a, node.inputs[1])
+        self.nt.links.new(b, node.inputs[2])
+        return node.outputs[0]
+
+    def prop(self, name, output="Fac"):
+        """A custom property of the rendered object, so linked tubes can look different."""
+        return self.node("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name=name).outputs[output]
+
+    def object_xyz(self):
+        coords = self.node("ShaderNodeTexCoord")
+        split = self.node("ShaderNodeSeparateXYZ")
+        self.nt.links.new(coords.outputs["Object"], split.inputs[0])
+        return split.outputs
+
+
+def thin_wall_shader(m, color, opacity, roughness, edge_gain=0.35):
+    """Thin translucent wall. The meshes are closed solids, so refraction would turn a hollow
+    tube into a solid glass rod; here each wall instead lets part of the light straight through,
+    scatters the rest, and adds a reflection that grows towards the silhouette."""
+    clear = m.node("ShaderNodeBsdfTransparent")
+    diffuse = m.node("ShaderNodeBsdfDiffuse")
+    translucent = m.node("ShaderNodeBsdfTranslucent")
+    gloss = m.node("ShaderNodeBsdfAnisotropic")             # the Glossy BSDF node since Blender 4.0
+    for node in (diffuse, translucent):
+        m.put(node.inputs["Color"], color)
+    m.put(gloss.inputs["Roughness"], roughness)
+    facing = m.node("ShaderNodeLayerWeight").outputs["Facing"]
+    edge = m.op("POWER", facing, 3.0)
+    body = m.shader(0.45, diffuse.outputs[0], translucent.outputs[0])
+    wall = m.op("MINIMUM", m.op("ADD", opacity, m.op("MULTIPLY", edge, edge_gain)), 1.0)
+    mixed = m.shader(wall, clear.outputs[0], body)
+    return m.shader(m.op("ADD", 0.04, m.op("MULTIPLY", edge, 0.35)), mixed, gloss.outputs[0])
+
+
+def text_lines(m, along, across, pitch, seed):
+    """1 where a printed text line has ink: rows of word-like dashes, not readable text."""
+    row = m.op("DIVIDE", across, pitch)
+    words = m.node("ShaderNodeTexWhiteNoise", noise_dimensions="2D")
+    cell = m.node("ShaderNodeCombineXYZ")
+    m.put(cell.inputs[0], m.op("ADD", m.op("FLOOR", m.op("DIVIDE", along, pitch * 0.8)), seed))
+    m.put(cell.inputs[1], m.op("FLOOR", row))
+    m.nt.links.new(cell.outputs[0], words.inputs["Vector"])
+    return m.op("MULTIPLY", m.between(m.op("FRACT", row), 0.3, 0.7),
+                m.op("GREATER_THAN", words.outputs["Value"], 0.3))
+
+
+def make_realistic_tube_material(tube, cap_z):
+    """Milky wall + printed scale + white label, all placed by the tube's own coordinates
+    (z along the axis, angle around it). Everything that varies per tube is read from the
+    look_* object properties set by randomize_tube_look()."""
+    mat = bpy.data.materials.new("Glass_Tube_realistic_mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    m = NodeMath(nt)
+    x, y, z = m.object_xyz()
+    angle = m.op("ARCTAN2", y, x)
+
+    def around(name):                                       # signed angle from a direction, in (-pi, pi)
+        return m.op("WRAP", m.op("SUBTRACT", angle, m.prop(name)), math.pi, -math.pi)
+
+    on_body = m.op("LESS_THAN", z, cap_z - 0.002)
+    # Scale: a line every 2.5 mm, longer every 10 mm, with a small number-like mark beside it.
+    a = around("look_scale_angle")
+    step = m.op("FRACT", m.op("DIVIDE", z, 0.0025))
+    major = m.op("FRACT", m.op("DIVIDE", z, 0.010))
+    minor_line = m.op("MULTIPLY", m.op("LESS_THAN", step, 0.22), m.between(a, -0.16, 0.16))
+    major_line = m.op("MULTIPLY", m.op("LESS_THAN", major, 0.07), m.between(a, -0.16, 0.42))
+    digits = m.op("MULTIPLY", m.between(a, 0.50, 0.78), m.op("MULTIPLY", m.op("LESS_THAN", major, 0.26),
+                  m.op("GREATER_THAN", m.op("FRACT", m.op("DIVIDE", a, 0.14)), 0.3)))
+    ink = m.op("MAXIMUM", m.op("MAXIMUM", minor_line, major_line), digits)
+    ink = m.op("MULTIPLY", m.op("MULTIPLY", ink, m.between(z, 0.024, 0.092)), m.prop("look_scale_on"))
+    # Label: a white patch that covers part of the way round.
+    b = around("look_label_angle")
+    half = m.prop("look_label_half")
+    label = m.op("MULTIPLY", m.op("LESS_THAN", m.op("ABSOLUTE", b), half),
+                 m.between(z, m.prop("look_label_z0"), m.prop("look_label_z1")))
+    label = m.op("MULTIPLY", label, m.prop("look_label_on"))
+    text = m.op("MULTIPLY", text_lines(m, z, m.op("MULTIPLY", b, 0.0145), 0.0035, m.prop("look_label_seed")),
+                m.op("MULTIPLY", m.prop("look_label_text"),
+                     m.op("LESS_THAN", m.op("ABSOLUTE", b), m.op("SUBTRACT", half, 0.12))))
+    ink = m.op("MULTIPLY", ink, m.op("SUBTRACT", 1.0, label))    # the label covers the scale
+
+    wall = thin_wall_shader(m, m.prop("look_tint", "Color"), m.prop("look_milk"), m.prop("look_rough"))
+    paint = m.node("ShaderNodeBsdfPrincipled")
+    set_input(paint, ["Roughness"], 0.55)
+    m.put(paint.inputs["Base Color"], m.color(m.op("MULTIPLY", label, m.op("SUBTRACT", 1.0, text)),
+                                              m.prop("look_ink", "Color"), m.prop("look_paper", "Color")))
+    cover = m.op("MULTIPLY", on_body, m.op("MAXIMUM", m.op("MULTIPLY", label, 0.96), m.op("MULTIPLY", ink, 0.85)))
+    out = m.node("ShaderNodeOutputMaterial")
+    nt.links.new(m.shader(cover, wall, paint.outputs[0]), out.inputs["Surface"])
+    tube.data.materials[0] = mat                            # slot 0 only: the cap keeps its material
+    return mat
+
+
+def randomize_tube_look(S, rng):
+    """Every tube gets its own milkiness, tint, scale colour and label. All tubes are drawn for,
+    hidden or not, so the look of one tube does not depend on how many are in the scene."""
+    for obj in S.tube_instances + S.loose_tubes + S.extra_tubes:
+        z0 = rng.uniform(0.024, 0.050)
+        look = {
+            "look_milk": rng.uniform(*TUBE_MILK_RANGE),
+            "look_rough": rng.uniform(0.12, 0.40),
+            "look_tint": colorsys.hsv_to_rgb(rng.random(), rng.uniform(0.0, 0.10), rng.uniform(0.75, 0.95)),
+            "look_scale_on": float(rng.random() < TUBE_SCALE_PROB),
+            "look_scale_angle": rng.uniform(-math.pi, math.pi),
+            "look_ink": rng.choice(TUBE_INK_PALETTE),
+            "look_label_on": float(rng.random() < TUBE_LABEL_PROB),
+            "look_label_angle": rng.uniform(-math.pi, math.pi),
+            "look_label_half": rng.uniform(0.35, 1.10),
+            "look_label_z0": z0,
+            "look_label_z1": min(z0 + rng.uniform(0.018, 0.065), 0.096),
+            "look_label_text": float(rng.random() < TUBE_LABEL_TEXT_PROB),
+            "look_label_seed": float(rng.randrange(1000)),
+            "look_paper": colorsys.hsv_to_rgb(rng.uniform(0.05, 0.16), rng.uniform(0.0, 0.18), rng.uniform(0.70, 0.90)),
+        }
+        for key, value in look.items():
+            obj[key] = value
+        obj.update_tag()
+
+
+def randomize_slide_holder_look(S, rng):
+    """Solid off-white to tan plastic. Runs after randomize_materials and only overrides it."""
+    bsdf = S.bsdf[S.slide_holder.data.name]
+    color = colorsys.hsv_to_rgb(rng.uniform(0.045, 0.12), rng.uniform(0.10, 0.45), rng.uniform(0.45, 0.85))
+    set_input(bsdf, ["Base Color"], (*color, 1.0))
+    set_input(bsdf, ["Transmission Weight", "Transmission"], 0.0)
+    set_input(bsdf, ["Roughness"], rng.uniform(0.35, 0.70))
+
+
+def box_geometry(x0, x1, half_y, z0, z1):
+    verts = [(x, y, z) for z in (z0, z1) for x, y in ((x0, -half_y), (x1, -half_y), (x1, half_y), (x0, half_y))]
+    faces = [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    return verts, faces
+
+
+def set_slide_mesh(S, paper_left, paper_right):
+    """Glass strip (slot 0) with a slightly thicker paper sleeve on each end (slot 1)."""
+    length, width, thick = SLIDE_SIZE
+    half, lap, paper = length / 2, 0.0002, 0.0001
+    verts, faces, slots = [], [], []
+    for (x0, x1, hy, z0, z1), slot in (
+            ((-half + paper_left - lap, half - paper_right + lap, width / 2, paper, paper + thick), 0),
+            ((-half, -half + paper_left, width / 2 + paper, 0.0, thick + 2 * paper), 1),
+            ((half - paper_right, half, width / 2 + paper, 0.0, thick + 2 * paper), 1)):
+        v, f = box_geometry(x0, x1, hy, z0, z1)
+        faces += [tuple(i + len(verts) for i in face) for face in f]
+        verts += v
+        slots += [slot] * len(f)
+    me = S.glass_slide.data
+    me.clear_geometry()
+    me.from_pydata(verts, [], faces)
+    me.polygons.foreach_set("material_index", slots)
+    me.update()
+
+
+def make_glass_slide(S):
+    """One microscope slide. It is a negative: no class_id, never in S.labelled, and kept out
+    of S.distractors so the existing distractor draws do not change."""
+    glass = bpy.data.materials.new("Glass_Slide_mat")
+    paper = bpy.data.materials.new("Glass_Slide_paper_mat")
+    S.slide_nodes = {}
+    for mat in (glass, paper):
+        mat.use_nodes = True
+        mat.node_tree.nodes.clear()
+        m = NodeMath(mat.node_tree)
+        x, y, _z = m.object_xyz()
+        knobs = {}
+
+        def knob(name, kind="ShaderNodeValue"):             # a value that is re-drawn every frame
+            knobs[name] = m.node(kind)
+            return knobs[name].outputs[0]
+
+        if mat is glass:
+            wall = thin_wall_shader(m, knob("tint", "ShaderNodeRGB"), knob("milk"), 0.05)
+            noise = m.node("ShaderNodeTexNoise")
+            set_input(noise, ["Scale"], 260.0)
+            m.nt.links.new(m.node("ShaderNodeTexCoord").outputs["Object"], noise.inputs["Vector"])
+            dx = m.op("DIVIDE", m.op("SUBTRACT", x, knob("stain_x")), knob("stain_rx"))
+            dy = m.op("DIVIDE", m.op("SUBTRACT", y, knob("stain_y")), knob("stain_ry"))
+            dist = m.op("ADD", m.op("MULTIPLY", dx, dx), m.op("MULTIPLY", dy, dy))
+            edge = m.op("ADD", dist, m.op("MULTIPLY", noise.outputs["Fac"], 0.8))
+            stain = m.node("ShaderNodeBsdfDiffuse")
+            m.put(stain.inputs["Color"], knob("stain", "ShaderNodeRGB"))
+            surface = m.shader(m.op("MULTIPLY", m.op("LESS_THAN", edge, 1.0), knob("stain_on")), wall, stain.outputs[0])
+        else:
+            half_x, half_y = SLIDE_SIZE[0] / 2, SLIDE_SIZE[1] / 2
+            side = m.op("SUBTRACT", half_x, m.op("ABSOLUTE", x))          # distance from the short edge
+            inner = m.op("MULTIPLY", m.between(side, 0.003, knob("text_end")),
+                         m.op("LESS_THAN", m.op("ABSOLUTE", y), half_y - 0.004))
+            ink = m.op("MULTIPLY", inner, m.op("MULTIPLY", text_lines(m, y, side, 0.0032, knob("seed")), knob("text_on")))
+            rim = m.op("MINIMUM", m.op("MINIMUM", side, m.op("SUBTRACT", half_y, m.op("ABSOLUTE", y))),
+                       m.op("SUBTRACT", m.op("ADD", knobs["text_end"].outputs[0], 0.002), side))
+            ink = m.op("MAXIMUM", ink, m.op("MULTIPLY", m.between(rim, 0.0014, 0.0020), knob("border_on")))
+            bsdf = m.node("ShaderNodeBsdfPrincipled")
+            set_input(bsdf, ["Roughness"], 0.8)
+            m.put(bsdf.inputs["Base Color"], m.color(ink, knob("paper", "ShaderNodeRGB"), knob("ink", "ShaderNodeRGB")))
+            surface = bsdf.outputs[0]
+        out = m.node("ShaderNodeOutputMaterial")
+        m.nt.links.new(surface, out.inputs["Surface"])
+        S.slide_nodes.update(knobs)
+
+    me = bpy.data.meshes.new("Glass_Slide")
+    me.materials.append(glass)
+    me.materials.append(paper)
+    obj = bpy.data.objects.new("Glass_Slide", me)
+    S.scene.collection.objects.link(obj)
+    obj["material_kind"] = "glass"                          # see-through for labels, except the paper (slot 1)
+    obj["distractor"] = True
+    S.glass_slide = obj
+    set_slide_mesh(S, 0.02, 0.02)
+    set_hidden(obj, True)
+
+
+def randomize_glass_slide(S, rng):
+    """Look and position of the slide. It is placed last, on free bench space inside the image."""
+    paper_left, paper_right = rng.uniform(*SLIDE_PAPER_RANGE), rng.uniform(*SLIDE_PAPER_RANGE)
+    set_slide_mesh(S, paper_left, paper_right)
+    tint = colorsys.hsv_to_rgb(rng.uniform(0.35, 0.55), rng.uniform(0.0, 0.12), rng.uniform(0.75, 0.95))
+    paper = colorsys.hsv_to_rgb(rng.uniform(0.04, 0.16), rng.uniform(0.03, 0.30), rng.uniform(0.60, 0.88))
+    stain = colorsys.hsv_to_rgb(rng.uniform(0.70, 0.97), rng.uniform(0.3, 0.8), rng.uniform(0.15, 0.55))
+    ink = [rng.uniform(0.01, 0.10)] * 3
+    values = {"tint": (*tint, 1.0), "paper": (*paper, 1.0), "stain": (*stain, 1.0), "ink": (*ink, 1.0),
+              "milk": rng.uniform(0.06, 0.20), "stain_on": 0.6 * float(rng.random() < SLIDE_STAIN_PROB),
+              "stain_x": rng.uniform(-0.005, 0.005), "stain_y": rng.uniform(-0.004, 0.004),
+              "stain_rx": rng.uniform(0.004, 0.011), "stain_ry": rng.uniform(0.004, 0.010),
+              "seed": float(rng.randrange(1000)), "text_on": float(rng.random() < 0.8),
+              "border_on": float(rng.random() < 0.6),
+              "text_end": min(paper_left, paper_right) - 0.002}
+    for name, value in values.items():
+        S.slide_nodes[name].outputs[0].default_value = value
+
+    obj, radius = S.glass_slide, 0.5 * math.hypot(SLIDE_SIZE[0], SLIDE_SIZE[1])
+    obj.rotation_euler = (0.0, 0.0, rng.uniform(0.0, 2.0 * math.pi))
+    obj["pose"] = "flat"
+    set_hidden(obj, True)
+    bpy.context.view_layer.update()                         # the camera matrix must be current
+    S.projector.refresh()
+    for _ in range(200):
+        angle = rng.uniform(0.0, 2.0 * math.pi)
+        distance = rng.uniform(S.holder_radius + radius + 0.005, S.holder_radius + radius + SLIDE_MAX_DIST)
+        x, y = distance * math.cos(angle), distance * math.sin(angle)
+        if S.footprints is None:
+            clear = circles_clear(x, y, radius, S.placed, 0.003)
+        else:                                               # a new layout: test the real outlines
+            obj.location = (x, y, 0.0)
+            clear = outline_clear(outline(obj, mesh_arrays(obj)[0]), S.footprints)
+        if not clear:
+            continue
+        uv, depth = S.projector.project(np.array([[x, y, 0.0]]))
+        if depth[0] > 0 and SLIDE_FRAME_MARGIN < uv[0].min() and uv[0].max() < 1.0 - SLIDE_FRAME_MARGIN:
+            obj.location = (x, y, 0.0)
+            set_hidden(obj, False)
+            return
+
+
+# ---- new shapes ---------------------------------------------------------------------------
+
+def area_samples(obj, hull, n, seed):
+    """Hull vertices plus `n` points spread evenly over the surface. The new models have long
+    faces without inner vertices, so vertices alone would miss the visible middle of a tube
+    whose ends are covered."""
+    co, polys = mesh_arrays(obj)
+    tri = co[np.array([(p[0], p[k], p[k + 1]) for p in polys for k in range(1, len(p) - 1)])]
+    area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    rng = np.random.default_rng(seed)
+    pick = tri[rng.choice(len(tri), n, p=area / area.sum())]
+    a, b = np.sqrt(rng.random((n, 1))), rng.random((n, 1))
+    return np.vstack([hull, pick[:, 0] * (1 - a) + pick[:, 1] * (a * (1 - b)) + pick[:, 2] * (a * b)])
+
+
+def register_shape(S, objects, template, old_mesh, seed):
+    """Remember that `objects` use the mesh of `template` instead of `old_mesh`."""
+    new_mesh = template.data
+    S.bsdf[new_mesh.name] = S.bsdf[old_mesh.name]
+    S.hulls[new_mesh.name] = convex_hull_vertices(template)
+    S.coms[new_mesh.name] = shell_centroid(template)
+    S.samples[new_mesh.name] = area_samples(template, S.hulls[new_mesh.name], 2 * VISIBILITY_SAMPLES, seed)
+    pts = S.samples[new_mesh.name]
+    S.sample_neighbours[new_mesh.name] = np.linalg.norm(pts[:, None] - pts[None], axis=2) < GLIMPSE_RADIUS
+    S.shape_swaps.append((objects, old_mesh, new_mesh))
+    bpy.data.objects.remove(template, do_unlink=True)
+
+
+def build_new_shapes(S, args, stl_dir):
+    if S.looks["open_holder"]:
+        holder = next(o for o in S.loose if o.name == "Slide_Holder")
+        template = import_stl(stl_dir / OPEN_HOLDER_FILE)
+        recenter_on_ground(template)
+        template.data.materials.append(holder.data.materials[0])
+        register_shape(S, [holder], template, holder.data, args.seed)
+    if S.looks["skirted"]:
+        tube = (S.tube_instances + S.loose_tubes)[0]
+        for i in range(SKIRTED_EXTRA_TUBES):
+            extra = S.loose_tubes[0].copy()
+            extra.name = f"Glass_Tube.extra.{i:03d}"
+            S.scene.collection.objects.link(extra)
+            S.extra_tubes.append(extra)
+        S.labelled += S.extra_tubes
+        template = import_stl(stl_dir / SKIRTED_TUBE_FILE)
+        co, _ = orient_tube(template)
+        for mat in tube.data.materials:                     # slot 0 wall, slot 1 cap, as on the usual tube
+            template.data.materials.append(mat)
+        radial, middle = np.hypot(co[:, 0], co[:, 1]), 0.5 * co[:, 2].max()
+        body_r = insertion_radius(co, middle)
+        cap_z = float(co[(radial > body_r + CAP_MIN_STEP) & (co[:, 2] > middle), 2].min())
+        bm = bmesh.new()                                    # close the cap from below, so its colour shows
+        bm.from_mesh(template.data)
+        bmesh.ops.create_circle(bm, cap_ends=True, segments=48, radius=body_r - 0.0002,
+                                matrix=Matrix.Translation((0.0, 0.0, cap_z + 0.0005)))
+        bm.to_mesh(template.data)
+        bm.free()
+        for p in template.data.polygons:
+            p.material_index = int(p.center.z >= cap_z - 1e-5)
+        log(f"skirted tube: body r {body_r * 1e3:.1f} mm, cap from z = {cap_z * 1e3:.1f} mm")
+        register_shape(S, S.tube_instances + S.loose_tubes + S.extra_tubes, template, tube.data, args.seed)
+    if S.looks["clear_rack"]:
+        make_clear_rack_material(S)
+
+
+def use_shapes(S, new):
+    """Switch between the usual and the new meshes. The normal randomisation always runs on the
+    usual ones, so it draws the same numbers and gives the same camera, lights and bench."""
+    for objects, old_mesh, new_mesh in S.shape_swaps:
+        for obj in objects:
+            obj.data = new_mesh if new else old_mesh
+    if not new:
+        for obj in S.extra_tubes:
+            set_hidden(obj, True)
+
+
+def make_clear_rack_material(S):
+    rack = next(o for o in S.loose if o.name == "Eppendorf_Rack")
+    mat = bpy.data.materials.new("Eppendorf_Rack_clear_mat")
+    mat.use_nodes = True
+    mat.node_tree.nodes.clear()
+    m = NodeMath(mat.node_tree)
+    S.rack_nodes = {"tint": m.node("ShaderNodeRGB"), "milk": m.node("ShaderNodeValue"),
+                    "rough": m.node("ShaderNodeValue"), "edge": m.node("ShaderNodeValue")}
+    wall = thin_wall_shader(m, *(S.rack_nodes[k].outputs[0] for k in ("tint", "milk", "rough", "edge")))
+    m.nt.links.new(wall, m.node("ShaderNodeOutputMaterial").inputs["Surface"])
+    rack.data.materials[0] = mat
+
+
+def randomize_rack_look(S, rng):
+    tint = colorsys.hsv_to_rgb(rng.random(), rng.uniform(0.0, 0.08), rng.uniform(0.80, 0.97))
+    for name, value in (("tint", (*tint, 1.0)), ("milk", rng.uniform(*RACK_MILK_RANGE)),
+                        ("rough", rng.uniform(0.05, 0.25)), ("edge", rng.uniform(0.7, 1.2))):
+        S.rack_nodes[name].outputs[0].default_value = value
+
+
+def outline(obj, hull):
+    """Convex outline of an object on the bench, seen from above (uses its current pose)."""
+    M = np.array(Matrix.LocRotScale(obj.location, obj.rotation_euler, obj.scale), dtype=np.float64)
+    xy = (hull @ M[:3, :3].T + M[:3, 3])[:, :2]
+    return xy[convex_hull_2d(xy.tolist())]
+
+
+def outline_clear(poly, others, clearance=LAYOUT_CLEARANCE):
+    """True when the convex outline keeps `clearance` to all others (separating axis test)."""
+    for other in others:
+        for pts in (poly, other):
+            edge = np.roll(pts, -1, axis=0) - pts
+            axes = np.c_[edge[:, 1], -edge[:, 0]]
+            length = np.linalg.norm(axes, axis=1)
+            axes = axes[length > 1e-9] / length[length > 1e-9, None]
+            a, b = poly @ axes.T, other @ axes.T
+            gap = np.maximum(a.min(axis=0) - b.max(axis=0), b.min(axis=0) - a.max(axis=0))
+            if gap.max() >= clearance:
+                break
+        else:
+            return False
+    return True
+
+
+def hidden_fraction(S, obj, points):
+    """(share of the object inside the image, share of that part covered by opaque objects)."""
+    bpy.context.view_layer.update()
+    M = np.array(obj.matrix_world, dtype=np.float64)
+    pts = points @ M[:3, :3].T + M[:3, 3]
+    uv, depth = S.projector.project(pts)
+    inside = (depth > 0) & (uv.min(axis=1) > 0.0) & (uv.max(axis=1) < 1.0)
+    if not inside.any():
+        return 0.0, 1.0
+    seen = visible_points(S, obj, pts[inside], bpy.context.evaluated_depsgraph_get())
+    return float(inside.mean()), 1.0 - len(seen) / int(inside.sum())
+
+
+def randomize_layout(S, rng):
+    """Place the new slide holder and all loose tubes again. Tube rack, Eppendorf rack and
+    distractors stay where the normal randomisation put them."""
+    bpy.context.view_layer.update()
+    S.projector.refresh()
+    slide_holder = next(o for o in S.loose if o.name == "Slide_Holder")
+    tubes = S.loose_tubes + S.extra_tubes if S.looks["skirted"] else []
+    moved = tubes + ([slide_holder] if S.looks["open_holder"] else [])
+    hulls = {**S.hulls, **S.distractor_hulls}
+    S.footprints = [outline(o, hulls[o.data.name]) for o in [S.holder] + S.loose + S.loose_tubes + S.distractors
+                    if not o.hide_render and o not in moved]
+
+    def try_pose(obj, location):
+        obj.location = location
+        poly = outline(obj, S.hulls[obj.data.name])
+        return poly if outline_clear(poly, S.footprints) else None
+
+    if S.looks["open_holder"] and not slide_holder.hide_render:
+        x, y, _z = slide_holder.location
+        reach = S.holder_radius + footprint_radius(slide_holder)
+        for _ in range(200):
+            poly = try_pose(slide_holder, (x, y, 0.0))      # first try: where the old one stood
+            if poly is not None:
+                S.footprints.append(poly)
+                break
+            angle, d = rng.uniform(0.0, 2.0 * math.pi), reach + rng.uniform(0.0, 2.0 * LOOSE_MAX_DIST)
+            x, y = d * math.cos(angle), d * math.sin(angle)
+            slide_holder.rotation_euler = (0.0, 0.0, rng.uniform(0.0, 2.0 * math.pi))
+        else:
+            set_hidden(slide_holder, True)
+            log("open slide holder: no free space, left out")
+    if not tubes:
+        return
+
+    for obj in tubes:
+        set_hidden(obj, True)
+    count = rng.randint(*SKIRTED_TUBE_COUNT_RANGE)
+    S.loose_tube_requested, S.loose_tube_hidden = count, 0
+    covers = [S.holder] + ([slide_holder] if slide_holder.get("look_solid") and not slide_holder.hide_render else [])
+    name = tubes[0].data.name
+    hull, com, points = S.hulls[name], S.coms[name], S.samples[name][-160:]
+    for obj in rng.sample(tubes, count):
+        pose = rng.choices([p for p, _ in SKIRTED_POSES], [w for _, w in SKIRTED_POSES])[0]
+        cover = rng.choice(covers) if rng.random() < SKIRTED_HIDE_PROB else None
+        placed = False
+        for attempt in range(240):
+            behind = cover is not None and attempt < 160    # then give up hiding, place it anywhere
+            yaw, spin = rng.uniform(0.0, 2.0 * math.pi), rng.uniform(0.0, 2.0 * math.pi)
+            rotation = Matrix.Rotation(yaw, 3, "Z")
+            if pose == "lying":
+                rotation = rotation @ Matrix.Rotation(math.pi / 2.0 + S.skirted_tilt, 3, "X") @ Matrix.Rotation(spin, 3, "Z")
+            elif pose == "inverted":
+                rotation = rotation @ Matrix.Rotation(math.pi, 3, "X")
+            z, radius, centre = rest_pose(hull, rotation)
+            if behind:                                      # on the far side of the cover, seen from the camera
+                away = math.atan2(cover.location.y - S.cam.location.y, cover.location.x - S.cam.location.x)
+                angle, d = away + rng.uniform(-1.2, 1.2), rng.uniform(0.02, 0.18)
+                x, y = cover.location.x + d * math.cos(angle), cover.location.y + d * math.sin(angle)
+            else:
+                angle, d = rng.uniform(0.0, 2.0 * math.pi), rng.uniform(0.03, S.holder_radius + SKIRTED_MAX_DIST)
+                x, y = d * math.cos(angle), d * math.sin(angle)
+            obj.rotation_euler = rotation.to_euler()
+            poly = try_pose(obj, (x - centre[0], y - centre[1], z))
+            if poly is None:
+                continue
+            set_hidden(obj, False)
+            in_frame, hidden = hidden_fraction(S, obj, points)
+            low, high = SKIRTED_HIDDEN_RANGE if behind else (0.0, SKIRTED_HIDDEN_RANGE[1])
+            if in_frame >= 0.5 and low <= hidden <= high:
+                placed = True
+                break
+            set_hidden(obj, True)
+        if not placed:
+            S.loose_tube_hidden += 1
+            continue
+        obj["pose"] = pose
+        S.footprints.append(poly)
+
+
+def build_optional_looks(S, args, stl_dir):
+    S.looks = {"tubes": args.realistic_tubes, "slide_holder": args.solid_slide_holder, "slide": args.glass_slide,
+               "open_holder": args.open_slide_holder, "skirted": args.skirted_tubes, "clear_rack": args.clear_rack}
+    S.shape_swaps, S.extra_tubes, S.footprints, S.see_through_steps = [], [], None, 8
+    S.sample_neighbours = {}
+    if not any(S.looks.values()):
+        return
+    build_new_shapes(S, args, stl_dir)
+    use_shapes(S, True)
+    if S.looks["skirted"]:
+        name = S.loose_tubes[0].data.name
+        S.skirted_tilt = lying_tilt(S.hulls[name], S.coms[name], 0.0)
+    if S.looks["open_holder"] or S.looks["skirted"] or S.looks["clear_rack"]:
+        S.see_through_steps = 64                            # a ray along the rack crosses many wells
+    if S.looks["tubes"]:
+        tube = (S.tube_instances + S.loose_tubes)[0]
+        co = mesh_arrays(tube)[0]
+        caps = [p.vertices for p in tube.data.polygons if p.material_index == 1]
+        cap_z = float(co[np.concatenate([np.array(v) for v in caps]), 2].min()) if caps else float(co[:, 2].max())
+        make_realistic_tube_material(tube, cap_z)
+    if S.looks["slide_holder"]:
+        S.slide_holder = next(o for o in S.loose if o.name == "Slide_Holder")
+        S.slide_holder["look_solid"] = True                 # opaque for the visibility rays too
+    if S.looks["slide"]:
+        make_glass_slide(S)
+        if S.glass_slide in S.labelled:
+            raise AssertionError("The glass slide must not be labelled")
+    if S.scene.render.engine == "CYCLES":
+        # each thin wall uses one transparent bounce; a view along the clear rack crosses many
+        S.scene.cycles.transparent_max_bounces = 96 if S.looks["clear_rack"] else 32
+    # Data passes skip surfaces that are more transparent than this; 0 = always the first surface.
+    S.scene.view_layers[0].pass_alpha_threshold = 0.0
+
+
+def randomize_optional_looks(S, look_seed):
+    """Runs after the normal randomisation. One generator per option, seeded by name, so an
+    option looks the same alone and together with the others."""
+    use_shapes(S, True)
+    if S.looks["open_holder"] or S.looks["skirted"]:
+        randomize_layout(S, random.Random(f"{look_seed}:layout"))
+    if S.looks["clear_rack"]:
+        randomize_rack_look(S, random.Random(f"{look_seed}:rack"))
+    if S.looks["tubes"]:
+        randomize_tube_look(S, random.Random(f"{look_seed}:tubes"))
+    if S.looks["slide_holder"]:
+        randomize_slide_holder_look(S, random.Random(f"{look_seed}:slide_holder"))
+    if S.looks["slide"]:
+        randomize_glass_slide(S, random.Random(f"{look_seed}:slide"))
+    if any(S.looks.values()):
+        bpy.context.view_layer.update()
+
+
+# =============================================================================== #
 # 5. SCENE BUILD                                                                  #
 # =============================================================================== #
 
@@ -850,6 +1455,7 @@ def build_scene(args, stl_dir):
     S.hdris = list_images(args.hdri_dir, HDRI_EXTS)
     log(f"bench textures: {len(S.textures)}, HDRIs: {len(S.hdris)} (procedural backgrounds are used when none)")
     S.projector = Projector(S.scene, S.cam)
+    build_optional_looks(S, args, stl_dir)
     return S
 
 
@@ -1275,6 +1881,7 @@ def place_distractors(S, rng):
 
 
 def randomize_frame(S, rng):
+    use_shapes(S, False)                                    # does nothing unless a new shape is on
     place_objects(S, rng)
     place_camera(S, rng)
     place_distractors(S, rng)
@@ -1314,6 +1921,17 @@ class Projector:
             v = (local[:, 1] - self.y0 * s) / ((self.y1 - self.y0) * s)
         return np.c_[u, 1.0 - v], depth
 
+    def pixel_centres(self, pts_world, distance=10.0):
+        """Far points on the rays through the centres of the pixels that `pts_world` fall in."""
+        r = self.scene.render
+        size = np.array([r.resolution_x, r.resolution_y], dtype=np.float64)
+        uv = (np.floor(self.project(pts_world)[0] * size) + 0.5) / size
+        rays = np.c_[self.x0 + uv[:, 0] * (self.x1 - self.x0), self.y0 + (1.0 - uv[:, 1]) * (self.y1 - self.y0),
+                     np.full(len(uv), -self.depth)]
+        rays *= distance / np.linalg.norm(rays, axis=1, keepdims=True)
+        M = np.array(self.cam.matrix_world.normalized(), dtype=np.float64)
+        return rays @ M[:3, :3].T + M[:3, 3]
+
     def self_test(self, pts_world):
         """Max deviation from Blender's reference implementation (should be ~1e-7)."""
         uv, _ = self.project(pts_world)
@@ -1322,34 +1940,39 @@ class Projector:
         return float(np.abs(uv - ref).max())
 
 
-def visible_points(S, obj, pts_world, depsgraph):
-    """Keep the points of `obj` whose line of sight to the camera is not blocked by an opaque
-    object. Glass objects are stepped through (up to 8 surfaces) except their opaque faces
-    (material slot > 0, e.g. a tube's plastic cap); hitting `obj` itself counts as visible
-    because that ray still lands inside the object's visible silhouette."""
+def visible_mask(S, obj, pts_world, depsgraph, must_hit=False):
+    """True for the points of `obj` whose line of sight to the camera is not blocked by an opaque
+    object. Glass objects are stepped through (S.see_through_steps surfaces, usually 8) except
+    their opaque faces (material slot > 0, e.g. a tube's plastic cap); hitting `obj` itself
+    counts as visible because that ray still lands inside the object's visible silhouette.
+    With `must_hit` the ray has to meet `obj`; a free line of sight is not enough."""
     cam_pos = S.cam.matrix_world.translation
-    keep = []
-    for p in pts_world:
+    seen = np.zeros(len(pts_world), dtype=bool)
+    for i, p in enumerate(pts_world):
         target = Vector(p)
         origin = cam_pos.copy()
         direction = target - origin
         remaining = direction.length - 1e-4                 # stop just short of the point itself
         direction.normalize()
         ok = False
-        for _ in range(8):
+        for _ in range(S.see_through_steps):
             hit, loc, _n, face, hit_obj, _m = S.scene.ray_cast(depsgraph, origin, direction, distance=remaining)
             if not hit or hit_obj.name == obj.name:
-                ok = True
+                ok = hit or not must_hit
                 break
             if (hit_obj.get("material_kind") == "glass"    # see-through: continue behind it
+                    and not hit_obj.get("look_solid")       # only set by --solid-slide-holder
                     and hit_obj.data.polygons[face].material_index == 0):
                 step = (loc - origin).length + 1e-4
                 origin, remaining = loc + direction * 1e-4, remaining - step
                 continue
             break                                           # opaque occluder
-        if ok:
-            keep.append(p)
-    return np.array(keep) if keep else np.empty((0, 3))
+        seen[i] = ok
+    return seen
+
+
+def visible_points(S, obj, pts_world, depsgraph):
+    return pts_world[visible_mask(S, obj, pts_world, depsgraph)]
 
 
 def polygon_area(poly):
@@ -1412,7 +2035,16 @@ def obb_for_object(S, obj, depsgraph):
     M = np.array(obj.matrix_world, dtype=np.float64)
     if S.label_mode == "visible":
         pts = S.samples[obj.data.name] @ M[:3, :3].T + M[:3, 3]
-        pts = visible_points(S, obj, pts, depsgraph)
+        near = S.sample_neighbours.get(obj.data.name)       # only the new shapes have this
+        if near is None:
+            pts = visible_points(S, obj, pts, depsgraph)
+        else:
+            seen = visible_mask(S, obj, pts, depsgraph)
+            glimpse = np.nonzero(seen & ((near & seen).sum(axis=1) < GLIMPSE_MIN_SHARE * near.sum(axis=1)))[0]
+            if len(glimpse):                                # a sliver thinner than a pixel must not stretch the box
+                rays = S.projector.pixel_centres(pts[glimpse])
+                seen[glimpse] = visible_mask(S, obj, rays, depsgraph, must_hit=True)
+            pts = pts[seen]
     else:
         pts = S.hulls[obj.data.name] @ M[:3, :3].T + M[:3, 3]
     if len(pts) < 3:
@@ -1493,8 +2125,13 @@ PASS_SPECS = (                    # (folder, Render Layers socket, EXR bit depth
 def assign_pass_indices(S):
     """Unique Object.pass_index per labelled object and distractor (1, 2, ...); the bench and
     world stay 0. The per-frame scene JSON maps every index back to its object and class."""
-    for i, obj in enumerate(S.labelled + S.distractors, start=1):
+    usual = [obj for obj in S.labelled if obj not in S.extra_tubes] + S.distractors
+    for i, obj in enumerate(usual, start=1):
         obj.pass_index = i
+    if S.looks["slide"]:
+        S.glass_slide.pass_index = len(usual) + 1
+    for i, obj in enumerate(S.extra_tubes, start=len(usual) + 2):
+        obj.pass_index = i                                  # optional objects never shift the usual numbers
 
 
 def setup_pass_export(S, passes_dir):
@@ -1566,6 +2203,7 @@ def main():
 
     # Sanity-check the vectorised projector against Blender's reference once per run.
     randomize_frame(S, random.Random(args.seed))
+    randomize_optional_looks(S, f"{args.seed}:self-test")
     S.projector.refresh()
     M = np.array(S.holder.matrix_world, dtype=np.float64)
     err = S.projector.self_test(S.hulls[S.holder.data.name][:16] @ M[:3, :3].T + M[:3, 3])
@@ -1582,6 +2220,7 @@ def main():
             continue
         rng = random.Random(args.seed * 1_000_003 + idx)   # per-frame seed -> reproducible & resumable
         randomize_frame(S, rng)
+        randomize_optional_looks(S, f"{args.seed}:{idx}")
         lines, labelled_names = compute_labels(S)
         S.scene.frame_current = idx                         # names the pass EXRs <stem>.exr
         render_with_exposure_guard(S, img_path, stem)
