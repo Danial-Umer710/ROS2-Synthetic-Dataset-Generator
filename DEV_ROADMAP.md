@@ -8,8 +8,9 @@ This branch tracks active Sim2Real experiments building on the clean v2 STL base
    - Extend `blender/generate_synthetic_dataset.py` (`place_objects`) so `Glass_Tube` (`Tube.stl`) instances are also placed loose on the bench beside `Tube_Holder` (both upright and lying horizontally), in addition to the tubes seated inside the rack holes.
 2. **Distractor / Hindrance Models:** *(done, on `blenderproc`)*
    - Source and import visually similar transparent/matte labware and clutter meshes as negative/distractor objects (`role="distractor"`, unlabelled) to harden YOLOv8-OBB against false positives.
-3. **Reproducibility with Docker:** *(open)*
+3. **Reproducibility with Docker:** *(done, on `controlnet`)*
    - Add a `Dockerfile` and `docker-compose.yml` encapsulating headless Blender 4.3 + CUDA PyTorch/Ultralytics so dataset generation, splitting, training, and evaluation run identically in a container.
+   - The full pipeline was tested once from start to end. Commands and results are in `DOCKER.md` on `controlnet`. The ControlNet stage is not in the image yet.
 
 ## Included Experimental Runs
 

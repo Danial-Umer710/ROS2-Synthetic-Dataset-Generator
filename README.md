@@ -17,7 +17,7 @@
 |---|---|---|
 | Loose `Glass_Tube` next to holder (upright + lying) | Done | `blenderproc` generator; 1–3 loose tubes per frame |
 | Distractor / hindrance meshes (unlabelled negatives) | Done | `blenderproc` — `stl_models/distractors/`, `dataset_blenderproc/` |
-| Docker reproducibility | **Open** | not yet implemented |
+| Docker reproducibility | Done | `controlnet` — `Dockerfile`, `docker-compose.yml`, `DOCKER.md`; the ControlNet stage is not in the image yet |
 | Real-camera evaluation | Done (added later) | `blenderproc` — `dataset/real_test/`, `eval_real_test.py` |
 | Diffusion/ControlNet realism | Done (added later) | `controlnet` — stylized datasets, fg-keep compositing |
 | Capture-level real benchmark | Done (added later) | `controlnet` — `dataset/real_v2/`, `prep_real_v2_set.py` |
