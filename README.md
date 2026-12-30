@@ -6,7 +6,7 @@
 > - **`dev` (this branch):** `main` **plus** `DEV_ROADMAP.md` (the Sim2Real task list) and `results/experiments/stl_synthetic_1000_30ep/` (an experimental in-sample run). Nothing here changes the published baseline; it tracks work that later landed on dedicated branches.
 > - **`main`:** Clean v2 CAD/STL baseline — generator, dataset, baseline weights, and full documentation (repeated below).
 > - **`blenderproc`:** Distractors, loose tubes, Falcon mesh, real-camera test set (48.91% real mAP50–95).
-> - **`controlnet`:** Diffusion stylization stage (52.01 ± 2.26% real mAP50–95, mean ± std over 10 training seeds).
+> - **`controlnet`:** Realistic look and diffusion stylization (75.39 ± 0.84% mAP50–95 on `real_v2` test, 500 photos, mean ± std over 10 training seeds; before 54.49 ± 2.89%). `blenderproc` was tested on other photos.
 > - **`legacy-v1`:** Archived v1 pipeline and 4,000-image dataset.
 
 ## What lives on this branch
