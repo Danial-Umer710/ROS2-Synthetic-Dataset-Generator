@@ -259,9 +259,15 @@ def parse_args():
     p.add_argument("--skirted-tubes", action="store_true",
                    help="50 ml tubes with a flat skirt; more loose tubes, lying, cap up or cap down, "
                         "some partly hidden (use with --realistic-tubes for the see-through skirt)")
+    p.add_argument("--keep-tube-layout", action="store_true",
+                   help="with --skirted-tubes: change only the tube model and keep the number, places and "
+                        "poses of the usual loose tubes (separates shape from layout)")
     p.add_argument("--clear-rack", action="store_true",
                    help="clear plastic Eppendorf rack instead of solid glass")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.keep_tube_layout and not args.skirted_tubes:
+        p.error("--keep-tube-layout needs --skirted-tubes")
+    return args
 
 
 def set_input(node, candidate_names, value):
@@ -1207,13 +1213,34 @@ def hidden_fraction(S, obj, points):
     return float(inside.mean()), 1.0 - len(seen) / int(inside.sum())
 
 
+def settle_loose_tubes(S):
+    """--keep-tube-layout: the usual loose tubes keep their centre, pose, turn and roll. Only the
+    height and the lying tilt change, so that the new model rests on the bench."""
+    hull = S.hulls[S.loose_tubes[0].data.name]
+    for obj in S.loose_tubes:
+        if obj.hide_render:
+            continue
+        R = obj.rotation_euler.to_matrix()
+        if obj["pose"] == "lying":                          # R = turn(Z) @ tilt(X) @ roll(Z), see random_rest_pose
+            turn, roll = math.atan2(R[0][2], -R[1][2]), math.atan2(R[2][0], R[2][1])
+            R = (Matrix.Rotation(turn, 3, "Z") @ Matrix.Rotation(math.pi / 2.0 + S.skirted_tilt, 3, "X")
+                 @ Matrix.Rotation(roll, 3, "Z"))
+        z, _radius, centre = rest_pose(hull, R)
+        x, y = S.target_centres[obj.name]
+        obj.rotation_euler = R.to_euler()
+        obj.location = (x - centre[0], y - centre[1], z)
+
+
 def randomize_layout(S, rng):
     """Place the new slide holder and all loose tubes again. Tube rack, Eppendorf rack and
-    distractors stay where the normal randomisation put them."""
+    distractors stay where the normal randomisation put them. With --keep-tube-layout the loose
+    tubes stay in their usual places too, and no tube is added."""
+    if S.keep_tube_layout:
+        settle_loose_tubes(S)
     bpy.context.view_layer.update()
     S.projector.refresh()
     slide_holder = next(o for o in S.loose if o.name == "Slide_Holder")
-    tubes = S.loose_tubes + S.extra_tubes if S.looks["skirted"] else []
+    tubes = S.loose_tubes + S.extra_tubes if S.looks["skirted"] and not S.keep_tube_layout else []
     moved = tubes + ([slide_holder] if S.looks["open_holder"] else [])
     hulls = {**S.hulls, **S.distractor_hulls}
     S.footprints = [outline(o, hulls[o.data.name]) for o in [S.holder] + S.loose + S.loose_tubes + S.distractors
@@ -1289,6 +1316,7 @@ def randomize_layout(S, rng):
 def build_optional_looks(S, args, stl_dir):
     S.looks = {"tubes": args.realistic_tubes, "slide_holder": args.solid_slide_holder, "slide": args.glass_slide,
                "open_holder": args.open_slide_holder, "skirted": args.skirted_tubes, "clear_rack": args.clear_rack}
+    S.keep_tube_layout = args.keep_tube_layout
     S.shape_swaps, S.extra_tubes, S.footprints, S.see_through_steps = [], [], None, 8
     S.sample_neighbours = {}
     if not any(S.looks.values()):
