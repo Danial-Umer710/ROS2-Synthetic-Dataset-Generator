@@ -3,7 +3,7 @@
 **A diffusion-stylized synthetic-data pipeline for oriented detection of laboratory objects — narrowing the Sim2Real gap by repainting geometry-true Blender renders with a frozen ControlNet model.**
 
 > **Branch Structure**
-> - **`controlnet` (this branch):** The `blenderproc` pipeline **plus** the diffusion realism stage described in [ControlNet realism stage](#controlnet-realism-stage-this-branch): EXR geometry passes exported from Blender (`--export-passes`), Multi-ControlNet img2img stylization (`scripts/controlnet_stylize.py`), label-safe foreground compositing, two stylized 1,000-image datasets (`dataset_controlnet/`, `dataset_controlnet_fg05/`), two trained models (`weights/controlnet/`, `weights/controlnet_fg05/`), and their synthetic + real-camera evaluations (`results/controlnet/`). Best real-world result to date: fg-keep 0.5 averages **52.01 ± 2.26% mAP50–95 over 10 training seeds** on 282 real UR16e frames (vs 48.32 ± 1.64% for the identical-scene un-stylized control; paired gain +3.70 ± 2.48 pts, 10/10 seed wins, p = 0.001).
+> - **`controlnet` (this branch):** The `blenderproc` pipeline **plus** the diffusion realism stage described in [ControlNet realism stage](#controlnet-realism-stage-this-branch): EXR geometry passes exported from Blender (`--export-passes`), Multi-ControlNet img2img stylization (`scripts/controlnet_stylize.py`), label-safe foreground compositing, two stylized 1,000-image datasets (`dataset_controlnet/`, `dataset_controlnet_fg05/`), two trained models (`weights/controlnet/`, `weights/controlnet_fg05/`), and their synthetic + real-camera evaluations (`results/controlnet/`). The newest step is the [realistic look](#realistic-look-final-version): **75.39 ± 0.84% mAP50–95 over 10 training seeds** on the 500 `real_v2` test photos, trained without real photos (before: 54.49 ± 2.89%).
 > - **`blenderproc`:** The `main` baseline **plus** distractor/hindrance objects and loose tubes (see [Distractor and loose-tube extension](#distractor-and-loose-tube-extension-inherited-from-blenderproc)), a second dataset (`dataset_blenderproc/`), a second model (`weights/blenderproc/`), and the real-camera Sim2Real benchmark (`dataset/real_test/`).
 > - **`main`:** Clean v2 CAD/STL procedural Blender baseline, 1,000-image 80/10/10 split (`dataset/`), trained YOLOv8n-OBB weights (`weights/`), complete results (`results/baseline/`).
 > - **`dev`:** Active development branch for upcoming Sim2Real improvements (further scene variation).
@@ -11,7 +11,20 @@
 
 This project connects STL geometry, procedural Blender rendering, geometry-derived oriented bounding-box (OBB) annotations, diffusion-based appearance transfer, and YOLOv8n-OBB training. Its intended application is laboratory perception for a UR16e robot. Each published experiment uses **1,000 synthetic images**, a fixed **800/100/100 train/validation/test split**, and a fresh **30-epoch** fine-tuning run from the original DOTA-pretrained `yolov8n-obb.pt`.
 
-**Real-camera results on the 282-frame real test set** ([`dataset/real_test/`](dataset/real_test/), all models evaluated identically — the number that matters on this branch):
+**Main result: `real_v2` test, 500 real photos from two sessions that were not used to design the look** (mean ± SD over 10 training seeds, no real training photos):
+
+| Version | mAP50 | mAP50–95 |
+|---|---:|---:|
+| Before: ControlNet, fg-keep 0.5 | 69.57 ± 3.49% | 54.49 ± 2.89% |
+| **Final version: realistic look + ControlNet** (`weights/controlnet_realistic/best.pt` is seed 42) | **94.38 ± 0.85%** | **75.39 ± 0.84%** |
+
+The final version wins 10 of 10 seeds (+20.90 ± 3.41 points, paired t-test p = 1.2 × 10⁻⁸). See [Realistic look: final version](#realistic-look-final-version) for the method, the commands and the limits.
+
+### Earlier results (history)
+
+The results below are from before the realistic look. They are kept unchanged.
+
+**Real-camera results on the 282-frame real test set** ([`dataset/real_test/`](dataset/real_test/), all models evaluated identically):
 
 | Model | Training data | Real mAP50 | Real mAP50–95 |
 |---|---|---:|---:|
@@ -23,9 +36,9 @@ This project connects STL geometry, procedural Blender rendering, geometry-deriv
 
 Keeping 50% of the original rendered pixels inside the labelled-object masks (`fg-keep 0.5`) beats the identical-scene un-stylized control by **+3.70 ± 2.48 mAP50–95 points on average** over 10 paired training seeds — it won all 10 of 10 seeds (paired t-test t(9) = 4.71, p = 0.0011; Wilcoxon signed-rank, exact two-sided, p = 0.002). `Glass_Tube`, the class that drove most of the gap, is where the gain concentrates: **27.52 ± 4.51%** vs 19.50 ± 2.29% real mAP50–95 (+8.01 pts, 10/10 wins).
 
-**Sim+Real mixtures** (800 training images, 3 seeds, held-out real captures — see [Sim+Real mixture experiment](#simreal-mixture-experiment-mixed_datasets)): synthetic-only 55.2%, 20% real 81.1%, real-only 83.3% mAP50–95. A small real set does most of the work, and mixing synthetic images in does not beat real-only; with only 160 real images the synthetic images leave the average unchanged but make training far more stable. Down to 16 real images, a mixture never beats the same real images repeated for the same number of training steps (75.05% with 16 real images, 81.35% with 80).
+**Sim+Real mixtures** (800 training images, 3 seeds, held-out real captures — see [Sim+Real mixture experiment](#simreal-mixture-experiment-mixed_datasets)): synthetic-only 55.2%, 20% real 81.1%, real-only 83.3% mAP50–95 (the synthetic images here are the older fg-keep 0.5 ones). A small real set does most of the work, and mixing synthetic images in does not beat real-only; with only 160 real images the synthetic images leave the average unchanged but make training far more stable. Down to 16 real images, a mixture never beats the same real images repeated for the same number of training steps (75.05% with 16 real images, 81.35% with 80).
 
-> **Scope:** real-camera scores measure detection against auto-generated instance-mask ground truth on one benchmark session, not robot grasp success. Synthetic holdout scores (~88%) remain same-renderer-domain numbers. An image-space OBB is not a calibrated 3D pose or a guaranteed grasp point.
+> **Scope:** real-camera scores measure detection against auto-generated instance-mask ground truth on one benchmark dataset from one laboratory, not robot grasp success. Synthetic holdout scores (~88%) remain same-renderer-domain numbers. An image-space OBB is not a calibrated 3D pose or a guaranteed grasp point.
 
 ![Original render vs ControlNet-stylized variants with unchanged GT boxes](results/controlnet/stylize_grid_comparison.jpg)
 
@@ -33,6 +46,11 @@ Keeping 50% of the original rendered pixels inside the labelled-object masks (`f
 
 ## Contents
 
+- [Realistic look: final version](#realistic-look-final-version)
+  - [Main result](#main-result)
+  - [How the new look was made](#how-the-new-look-was-made)
+  - [Reproduce the final version](#reproduce-the-final-version)
+  - [Limits of this result](#limits-of-this-result)
 - [ControlNet realism stage (this branch)](#controlnet-realism-stage-this-branch)
   - [Why diffusion stylization](#why-diffusion-stylization)
   - [Pipeline at a glance](#pipeline-at-a-glance)
@@ -58,7 +76,129 @@ Keeping 50% of the original rendered pixels inside the labelled-object masks (`f
 - [Limitations and next experiments](#limitations-and-next-experiments)
 - [Provenance and licensing](#provenance-and-licensing)
 
+## Realistic look: final version
+
+The final version combines a **new look** for the rendered objects with the frozen ControlNet stage. It uses 800 synthetic training images and **no real training photos**.
+
+### Main result
+
+The rules were fixed before the test: the main result is `real_v2` test (500 photos, sessions `0007` and `0009`), all classes mAP50–95, mean of 10 training seeds. The published model is seed 42, whatever its score is. Each model was tested once on each test set. "Before" is the published ControlNet fg-keep 0.5 version; its saved scores were used. SD is the sample standard deviation.
+
+| Training seed | Before | Final version | Difference |
+|---|---:|---:|---:|
+| 0 | 50.44 | 75.32 | +24.88 |
+| 1 | 53.44 | 74.74 | +21.30 |
+| 2 | 55.79 | 76.40 | +20.62 |
+| 3 | 52.88 | 75.77 | +22.89 |
+| 4 | 53.31 | 76.08 | +22.77 |
+| 5 | 56.43 | 73.99 | +17.56 |
+| 6 | 51.81 | 76.36 | +24.55 |
+| 7 | 54.13 | 75.68 | +21.55 |
+| 8 | 55.99 | 75.23 | +19.24 |
+| 42 (published model) | 60.70 | 74.28 | +13.59 |
+| **Mean ± SD** | **54.49 ± 2.89** | **75.39 ± 0.84** | **+20.90 ± 3.41** |
+
+The final version wins 10 of 10 seeds: paired t-test t(9) = 19.37, p = 1.2 × 10⁻⁸; Wilcoxon signed-rank (exact, two-sided) p = 0.002.
+
+Extra information, mean ± SD over the same 10 seeds, without correction for many tests:
+
+| `real_v2` test, mAP50–95 | Before | Final version | Difference | Wins |
+|---|---:|---:|---:|---:|
+| Tube_Holder | 84.32 ± 1.40 | 83.67 ± 0.93 | −0.65 ± 1.74 | 3/10 |
+| Glass_Tube | 23.70 ± 4.64 | 59.52 ± 0.73 | +35.81 ± 5.12 | 10/10 |
+| Slide_Holder | 53.95 ± 4.29 | 85.35 ± 1.12 | +31.40 ± 4.55 | 10/10 |
+| Eppendorf_Rack | 55.99 ± 4.69 | 73.01 ± 2.20 | +17.02 ± 6.08 | 10/10 |
+| All classes, mAP50 | 69.57 ± 3.49 | 94.38 ± 0.85 | +24.82 ± 4.01 | 10/10 |
+
+`Glass_Tube` is still the weakest class. `Tube_Holder` did not improve in mAP50–95 (p = 0.27).
+
+**Second result only, `real_test` (282 photos):** 52.01 ± 2.26 before, **68.33 ± 0.61** now, +16.32 ± 2.58 points, 10 of 10 wins. **This is not an independent test:** 139 of the 282 photos are from sessions that were used to design and choose the new look. Another 50 photos are also in `real_v2` test.
+
+All numbers: [final tables](results/controlnet_realistic/final_10_seeds/table.md), [`real_v2` metrics](results/controlnet_realistic/real_v2/) and [`real_test` metrics](results/controlnet_realistic/real_test/) for each seed.
+
+![Four synthetic frames: old look, new look, new look with ControlNet](results/controlnet_realistic/look_before_after.jpg)
+
+*Four frames chosen with a fixed random seed. Each row has the same frame number, camera and lights.*
+
+![Detections on four real photos before and after](results/controlnet_realistic/real_detections_before_after.jpg)
+
+*Seed 42 models, confidence 0.25, four `real_test` photos chosen with a fixed random seed. The boxes are predictions, not labels. Some mistakes remain: boxes on the background, a second box on the orange rack, and a 15 ml tube called `Glass_Tube` (`0009_0201`).*
+
+### How the new look was made
+
+We studied the errors on the validation session `0006` and compared the renders with real photos from sessions `0001`, `0003`, `0004`, `0005` and `0006`. The six options below are all **off by default**.
+
+| Generator option | What it changes |
+|---|---|
+| `--realistic-tubes` | Milky plastic tubes with a printed scale and a white label, instead of clear glass |
+| `--skirted-tubes` | 50 ml tubes with a flat skirt (`Tube.stl`); 2 to 5 loose tubes, lying, cap up or cap down, some partly hidden |
+| `--solid-slide-holder` | Beige plastic slide holder instead of clear glass |
+| `--open-slide-holder` | Open slide holder with slotted walls, in the pose of the real photos (`Slide_Holder_Open.stl`) |
+| `--clear-rack` | Clear plastic Eppendorf rack instead of solid glass |
+| `--glass-slide` | One glass microscope slide **without a label**, because the old models called it a tube |
+
+ControlNet then stylises the images with the same frozen settings as before (strength 0.45, fg-keep 0.5). One option is new: `--keep-glass-slide` keeps the original pixels of the glass slide, because ControlNet visibly changed it.
+
+**Which step helped?** We tested each step on 1,250 real photos (sessions `0001`, `0003`, `0004`, `0005`, `0006`; mean of the 5 sessions) with training seeds 0, 1 and 2:
+
+| Training images | All classes mAP50–95 | Glass_Tube mAP50 |
+|---|---:|---:|
+| Old look, no ControlNet | 51.29 ± 2.30 | 39.08 ± 5.53 |
+| New look, no ControlNet | 71.71 ± 0.21 | 87.33 ± 0.59 |
+| New look + ControlNet (final version) | **73.26 ± 0.30** | **88.06 ± 1.16** |
+
+Most of the gain comes from the new look (+20.42 points). ControlNet adds a small gain (+1.55 points, better with 3 of 3 seeds; for `Glass_Tube` mAP50, 2 of 3). The six look options were tested together, so we do not know how much each one helps. Tables: [look test](results/controlnet_realistic/look_test/table.md), [ControlNet test](results/controlnet_realistic/controlnet_test/table.md).
+
+### Reproduce the final version
+
+The published run rendered, trained and tested in Docker and stylised on Windows. Small pixel differences are possible on another computer. Use new folders for every run.
+
+```powershell
+# 1. render 1,000 images with passes (about 1 h; build the image first, see DOCKER.md)
+New-Item -ItemType Directory -Force runs/docker | Out-Null
+docker compose run --rm --name ur16e-gpu lab blender -b --python-exit-code 1 -P blender/generate_synthetic_dataset.py -- --num-images 1000 --samples 64 --seed 42 --engine cycles --scene-json --realistic-tubes --solid-slide-holder --glass-slide --open-slide-holder --skirted-tubes --clear-rack --export-passes --out-dir /app/output/realistic_render
+
+# 2. stylise (about 1.5 h; download the models first with scripts/controlnet_setup.py --download)
+python scripts/controlnet_stylize.py --dataset runs/docker/realistic_render --strength 0.45 --fg-keep 0.5 --keep-glass-slide --out runs/realistic_stylized
+
+# 3. put the stylised images and the unchanged labels together, then split
+$src = "runs/docker/realistic_render"; $data = "dataset_realistic_repro"
+New-Item -ItemType Directory "$data/images/train", "$data/labels/train" | Out-Null
+Copy-Item "runs/realistic_stylized/s045_fg050_slide/images/*.png" "$data/images/train"
+Copy-Item "$src/labels/train/*.txt" "$data/labels/train"
+Get-Content "$src/data.yaml" | Where-Object { $_ -notmatch "^path:" } | Set-Content -Encoding ascii "$data/data.yaml"
+python scripts/yolo_dataset_splitter.py --dataset $data --seed 42 --apply
+python scripts/yolo_dataset_splitter.py --dataset $data --seed 42 --check
+
+# 4. train the 10 seeds (about 12 min each)
+foreach ($seed in 0, 1, 2, 3, 4, 5, 6, 7, 8, 42) {
+    python -u scripts/train_yolo.py --dataset $data --weights yolov8n-obb.pt --epochs 30 --imgsz 640 --batch 16 --device 0 --train-seed $seed --name "realistic_repro_seed$seed"
+}
+
+# 5. test the published model
+python scripts/eval_real_test.py --weights weights/controlnet_realistic/best.pt --dataset dataset/real_v2 --output runs/realistic_eval_real_v2
+python scripts/eval_real_test.py --weights weights/controlnet_realistic/best.pt --dataset dataset/real_test --output runs/realistic_eval_real_test
+```
+
+The stylised dataset is **not published yet**. SHA256 of the published model (seed 42):
+
+```text
+weights/controlnet_realistic/best.pt  6b91625ae6779d395473c6bc8056d615b1c5f956b27addcc2c5eab20347df3c4
+weights/controlnet_realistic/last.pt  5339ec8fa73a3387941d32be55586ea23f3882a84005520d34ecf025c0fa6267
+```
+
+### Limits of this result
+
+1. **Same laboratory.** The test sessions were not used to design the look, but all sessions show the same kind of objects, bench and camera. The new look copies these objects. The score does not show how the model works in another room or with other labware.
+2. **Two test sessions.** The 500 main test photos come from only two sessions, so they are not 500 independent scenes. Older versions were also tested on them.
+3. **One dataset per version.** The 10 seeds change only the training, not the rendered scenes. The step tests used only 3 seeds.
+4. **Shifted tube labels.** Some real tube labels do not fit the tube well. We saw this in sessions `0004`, `0005` and `0006`. The error is in the source masks. It lowers mAP50–95 for `Glass_Tube` even when a prediction is good. We did not measure it for all sessions.
+5. **Real training photos are still better.** Training on 800 real photos from this laboratory reached 83.27 ± 0.68% on the same test (3 seeds, see [Sim+Real mixture experiment](#simreal-mixture-experiment-mixed_datasets)). Mixtures with the new images were not tested.
+6. **Before and after differ in more than one point.** The +20.90 points are the effect of the whole final version. The old models were trained on Windows, the new ones in Docker, with the same settings and package versions.
+
 ## ControlNet realism stage (this branch)
+
+*This section describes the stage before the realistic look. Its results are kept as history.*
 
 ### Why diffusion stylization
 
@@ -198,7 +338,7 @@ Findings:
 2. **The gain concentrates on `Glass_Tube`.** +8.01 ± 4.92 pts and 10/10 seed wins (paired p = 0.0006 / Wilcoxon 0.002) — the only class where every seed improved. `Tube_Holder` (+1.81, 8/10) and `Eppendorf_Rack` (+2.74, 8/10) are also significant; `Slide_Holder` (+2.23 ± 3.98, 6/10, p ≈ 0.1) is not.
 3. **Full stylization alone did not beat the distractor model.** fg-keep 1.0 scores 48.04% real mAP50–95 (single seed): photorealistic backgrounds alone don't transfer — the domain gap on the *object itself* (`Glass_Tube` 13.35%) is what was hurting.
 4. **Training-seed variance is comparable to the treatment effect.** Within each group the 10 seeds span ~5–8 pts of mAP50–95; the unpaired ranges overlap (plain max 51.04 > fg05 min 48.68) even though the paired analysis is unambiguous — multi-seed paired reporting is therefore essential for any further fg-keep/strength comparisons.
-5. **`Slide_Holder` recall (0.42) and `Glass_Tube` precision (0.48) remain the weakest points**; residual causes include unlabelled real objects — the 15 ml tubes in the real scenes are present but not annotated, so detections on them count as false positives (the labelled real tubes are 50 ml Falcon tubes, the size `Falcon_Tube.stl` models) — and other unannotated clutter.
+5. **`Slide_Holder` recall (0.42) and `Glass_Tube` precision (0.48) remain the weakest points**; detections on objects without a label count as false positives. **Correction:** an earlier version of this text named unlabelled 15 ml tubes as a cause. In session `0006` they were not the main cause of the `Glass_Tube` errors: only 7 of 416 tube boxes without a label (fg-keep 0.5, seed 42, confidence 0.25) and 0 of 345 (plain) were on 15 ml tubes. Most were on the background and on a glass microscope slide, and the lying tube was missed in most photos. This was checked only for session `0006`.
 
 *Caveat: baseline, distractor and fg-keep 1.0 models are still **single seed-42 runs** — only the plain control and fg-keep 0.5 have multi-seed statistics. Full seed-repeat data: [`results/controlnet/seed_repeats/summary.json`](results/controlnet/seed_repeats/summary.json).*
 
@@ -269,7 +409,7 @@ python scripts/eval_real_test.py --weights weights/controlnet_fg05/best.pt --dat
 Reading:
 
 - **The diffusion gain replicates on held-out captures, but more weakly.** fg-keep 0.5 beats the un-stylized control by **+3.13 ± 3.52 mAP50–95 points**, winning **8 of 10 seeds** (seeds 4 and 6 lose by 1.28 and 0.56 points); paired t(9) = 2.81, p = 0.021, Wilcoxon exact two-sided p = 0.014. On the 282-frame set the same checkpoints gave +3.70 ± 2.48 with 10/10 wins.
-- **Per class**, `Tube_Holder` and `Glass_Tube` are significant (9/10 wins each); `Slide_Holder` (5/10) and `Eppendorf_Rack` (8/10, p ≈ 0.1–0.2) are not. `Glass_Tube` remains the weakest class for every model (at most 35.2% mAP50–95).
+- **Per class**, `Tube_Holder` and `Glass_Tube` are significant (9/10 wins each); `Slide_Holder` (5/10) and `Eppendorf_Rack` (8/10, p ≈ 0.1–0.2) are not. `Glass_Tube` remains the weakest class for every model in this table (at most 35.2% mAP50–95).
 - **Seed 42 is again fg-keep 0.5's most favourable seed** (60.70%, +11.22 over its plain pair); the 10-seed means are the numbers to quote.
 - **The generator change is not shown to help on real data.** The distractor model (`Tube.stl`, always-filled holes) scores 52.81% here, inside the un-stylized control's seed range (47.70–54.59%, mean 51.37%) even though the control was rendered with `Falcon_Tube.stl` and ~50% hole fill. The distractor, baseline and fg-keep 1.0 rows are **single seed-42 runs**, so their differences from each other and from the multi-seed means are not tested.
 
@@ -277,7 +417,7 @@ Reading:
 
 The supervisor asked for models trained on **mixtures of synthetic and real images at different ratios**. Every mixture has exactly **800 training images**; only the real/synthetic ratio changes.
 
-- **Synthetic part:** `dataset_controlnet_fg05` train (the best synthetic recipe, ControlNet s0.45, fg-keep 0.5).
+- **Synthetic part:** `dataset_controlnet_fg05` train (ControlNet s0.45, fg-keep 0.5; the best synthetic recipe at that time, before the realistic look).
 - **Real part:** `dataset/real_v2` train (captures `0001`, `0003`, `0004`, `0005`), in equal numbers per capture.
 - **Nested subsets:** each source has one fixed seed-42 order, so a larger real share contains every real image of a smaller one.
 - **Checkpoint selection** uses the real `real_v2` validation capture (`0006`) for every mixture, including 0% real; **evaluation** is on the held-out test captures `0007` and `0009` (500 frames, 2,990 instances).
@@ -557,7 +697,7 @@ The repository's synthetic holdouts cannot show real-world transfer, so both che
 
 Full numbers, per-class tables, and the report: [`results/baseline/real_world_eval/sim2real_report.json`](results/baseline/real_world_eval/sim2real_report.json) and [`SIM2REAL_REPORT.md`](results/baseline/real_world_eval/SIM2REAL_REPORT.md); the ControlNet-stage evaluations are under [`results/controlnet/real_world_eval*/`](results/controlnet/). "Own synthetic test" above refers to each model's same-domain holdout — it is not comparable across rows.
 
-The Sim2Real gap is large but structured: `Glass_Tube` accounts for most of it — the real `Tube` items are Falcon-style conical tubes lying loose (the baseline only ever saw thin glass tubes upright inside the holder), and its real `Glass_Tube` mAP50 is 4.8%. The distractor model's loose-tube training lifts this to 43.4% and gains 11.6 mAP50–95 points overall. Remaining error modes: the distractor model hallucinates `Glass_Tube` inside the real rack's empty holes (in synthetic scenes holes always contained tubes), the baseline labels real loose tubes `Slide_Holder`, and unannotated scene clutter counts as false positives. The ControlNet stage on this branch takes these two models' numbers as its reference and improves them to **52.01 ± 2.26%** real mAP50–95 (10-seed mean; seed-42 best single run 56.56%) — see [Results](#results).
+The Sim2Real gap is large but structured: `Glass_Tube` accounts for most of it — the real `Tube` items are 50 ml tubes with a skirt, standing or lying loose (the baseline only ever saw thin glass tubes upright inside the holder), and its real `Glass_Tube` mAP50 is 4.8%. The distractor model's loose-tube training lifts this to 43.4% and gains 11.6 mAP50–95 points overall. Remaining error modes: the distractor model hallucinates `Glass_Tube` inside the real rack's empty holes (in synthetic scenes holes always contained tubes), the baseline labels real loose tubes `Slide_Holder`, and unannotated scene clutter counts as false positives. The ControlNet stage on this branch takes these two models' numbers as its reference and improves them to **52.01 ± 2.26%** real mAP50–95 (10-seed mean; seed-42 best single run 56.56%) — see [Results](#results).
 
 ```powershell
 # rebuild the real test set (HF cache reused), then evaluate a checkpoint on it
@@ -570,7 +710,7 @@ python scripts/eval_real_test.py --weights weights/best.pt --output results/base
 The real-camera evaluation exposed two scene-composition gaps, fixed in the generator after `dataset_blenderproc/` was frozen (that dataset and its model were made with the previous generator and `Tube.stl`; re-running the current generator produces different scenes):
 
 1. **Empty rack holes ("ghost tubes").** Each of the four tube holes is now filled independently with probability `HOLE_FILL_PROB = 0.5` (previously 0.75 with at least one tube forced), so about half the holes are empty and some racks are completely empty — the distractor model had learnt that a hole always contains a tube.
-2. **Falcon tube geometry.** The real tubes are unskirted 50 ml conical tubes with screw caps; `Tube.stl` has a skirt that hides its conical bottom. [`scripts/generate_falcon_tube.py`](scripts/generate_falcon_tube.py) revolves a radial profile into a watertight mesh, `stl_models/Falcon_Tube.stl` (pointed conical tip over 21 mm, 29 mm body, 34 mm ribbed cap, 114.5 mm overall), which replaces `Tube.stl` as class `1: Glass_Tube`. The cap (faces above the radius step) gets its own opaque plastic material whose colour varies per tube instance (Object Info → Random → constant ColorRamp, palette redrawn per frame); visibility ray-casts treat cap faces as opaque and the clear body as see-through. A pointed tube cannot stand on its tip, so loose tubes lie on their side (80%) or stand inverted on the cap (20%). Because cap and tip have different radii, a lying tube is tilted to its physical rest angle $\varphi^* = \arg\min_\varphi \big(z_{\text{com}}(\varphi) - \min_i z_i(\varphi)\big)$ over the hull vertices $z_i$ and the shell centroid (also applied to lying distractors). The OBB is the minimum-area rectangle of the projected visible surface points, so cap and tip are enclosed automatically.
+2. **Falcon tube geometry.** **Correction:** this fix assumed that the real 50 ml tubes have no skirt. That was wrong: the real tubes **have a flat skirt** around the conical bottom, like `Tube.stl`, and can stand on it. The [realistic look](#realistic-look-final-version) uses `Tube.stl` again (`--skirted-tubes`). The rest of this point describes the default generator, which is unchanged. [`scripts/generate_falcon_tube.py`](scripts/generate_falcon_tube.py) revolves a radial profile into a watertight mesh, `stl_models/Falcon_Tube.stl` (pointed conical tip over 21 mm, 29 mm body, 34 mm ribbed cap, 114.5 mm overall), which replaces `Tube.stl` as class `1: Glass_Tube`. The cap (faces above the radius step) gets its own opaque plastic material whose colour varies per tube instance (Object Info → Random → constant ColorRamp, palette redrawn per frame); visibility ray-casts treat cap faces as opaque and the clear body as see-through. A pointed tube cannot stand on its tip, so loose tubes lie on their side (80%) or stand inverted on the cap (20%). Because cap and tip have different radii, a lying tube is tilted to its physical rest angle $\varphi^* = \arg\min_\varphi \big(z_{\text{com}}(\varphi) - \min_i z_i(\varphi)\big)$ over the hull vertices $z_i$ and the shell centroid (also applied to lying distractors). The OBB is the minimum-area rectangle of the projected visible surface points, so cap and tip are enclosed automatically.
 
 A 16-frame QA render with ground-truth overlays ([`results/geometry_test_grid.jpg`](results/geometry_test_grid.jpg), `scripts/make_contact_sheet.py`) has 46.9% empty holes, 3 fully empty racks, every loose tube labelled and no distractor labelled.
 
@@ -611,9 +751,10 @@ blender/
                                      --scene-json, --export-passes for ControlNet conditioning)
 stl_models/
   TubeHolder.stl
-  Falcon_Tube.stl                    Procedural Falcon tube (class 1; replaces Tube.stl on this branch)
-  Tube.stl                           Legacy skirted tube (kept for dataset_blenderproc provenance)
-  Slide_holder.stl
+  Falcon_Tube.stl                    Procedural tube without a skirt (class 1 by default)
+  Tube.stl                           Tube with a skirt, like the real ones (class 1 with --skirted-tubes)
+  Slide_holder.stl                   Solid block (class 2 by default)
+  Slide_Holder_Open.stl              Open, slotted holder (class 2 with --open-slide-holder)
   eppendorf_tarto.stl
   distractors/                       Unlabelled hindrance meshes (blenderproc stage)
     eppendorf_big.stl
@@ -626,6 +767,7 @@ scripts/
   eval_real_test.py                  Frozen-checkpoint evaluation on the real test set (--dataset dataset/real_v2 for the capture-level set)
   prep_real_v2_set.py                Build capture-level dataset/real_v2 (train/val/test by capture) from HF LabWare_Items
   generate_falcon_tube.py            Procedural Falcon_Tube.stl generator
+  generate_open_slide_holder.py      Procedural Slide_Holder_Open.stl generator
   make_contact_sheet.py              GT-OBB overlay contact sheets for render QA
   visualize_obb_labels.py            Ground-truth label overlays
   prepare_publication.py             Artifact copying and publication checksums
@@ -636,7 +778,8 @@ weights/
   best.pt  last.pt                   Baseline model (main)
   blenderproc/best.pt  last.pt       Distractor model (blenderproc)
   controlnet/best.pt  last.pt        Stylized fg-keep 1.0 model (this branch)
-  controlnet_fg05/best.pt  last.pt   Stylized fg-keep 0.5 model, seed 42 (this branch, best real score)
+  controlnet_fg05/best.pt  last.pt   Stylized fg-keep 0.5 model, seed 42 (this branch)
+  controlnet_realistic/best.pt  last.pt   Final version: realistic look + ControlNet, seed 42 (this branch)
   controlnet_plain/best.pt  last.pt  Un-stylized control, seed 42 (this branch)
 dataset/
   data.yaml  split_manifest.json
@@ -656,7 +799,12 @@ results/controlnet/                This branch:
   smoke_passes_grid.jpg + .json    Pass-vs-label QA contact sheet
   stylize_grid_comparison.jpg      Strength grid 0.35/0.45/0.55 at fg-keep 1.0 (shown above)
   s045_fg100_manifest.json  s045_fg050_manifest.json   Frozen stylization params + per-frame seeds
-results/real_v2/                   All 23 checkpoints on the real_v2 test captures: metrics.json each, summary.json, gt_contact_sheet.jpg
+results/controlnet_realistic/      Final version (this branch):
+  final_10_seeds/                  Final tables: 10 seeds on real_v2 test and real_test
+  real_v2/  real_test/             metrics.json for each of the 10 seeds
+  look_test/  controlnet_test/     Step tests on 1,250 photos, 3 seeds: tables + scores per seed
+  look_before_after.jpg  real_detections_before_after.jpg
+results/real_v2/                   All 23 earlier checkpoints on the real_v2 test captures: metrics.json each, summary.json, gt_contact_sheet.jpg
 smoke_controlnet/vram_probe.json   GPU memory/speed probe of the diffusion pipeline
 requirements.txt                   Base ML environment (torch 2.5.1+cu121, ultralytics, ...)
 requirements-controlnet.txt        Diffusion pins: diffusers 0.40.0 / transformers 5.16.1 / OpenEXR
@@ -676,14 +824,14 @@ Only the current baseline's dataset, weights, STL files, and results have explic
 
 ## Classes, geometry, and assembly
 
-| ID | Class | Mesh file (this branch) | Scene role | Assigned material |
+| ID | Class | Mesh file (default) | Scene role | Assigned material (default) |
 |---:|---|---|---|---|
 | 0 | `Tube_Holder` | `TubeHolder.stl` | Main rack | Matte/plastic |
 | 1 | `Glass_Tube` | `Falcon_Tube.stl` | Occupied holder holes + loose instances | Principled glass (opaque cap) |
 | 2 | `Slide_Holder` | `Slide_holder.stl` | Loose object on the bench | Principled glass |
 | 3 | `Eppendorf_Rack` | `eppendorf_tarto.stl` | Loose object on the bench | Principled glass |
 
-The class names are defined by `OBJECT_SPECS` in the [generator](blender/generate_synthetic_dataset.py). STL coordinates are interpreted as millimetres and scaled by **0.001** into Blender metres. Import applies the configured Y-up to Z-up transform, welds nearby vertices, recalculates normals, and recentres the meshes on the ground plane. The frozen `dataset/` and `dataset_blenderproc/` were rendered with the legacy `Tube.stl` (skirted, ~116.4 mm); on this branch class 1 is the procedural **`Falcon_Tube.stl`** — an unskirted 50 ml conical tube (29 mm body, pointed conical tip over 21 mm, 34 mm ribbed screw cap, 114.5 mm overall) generated by [`scripts/generate_falcon_tube.py`](scripts/generate_falcon_tube.py) to match the real centrifuge tubes. Its cap is opaque plastic with a per-instance random colour; loose instances lie on their side (80%) or stand inverted on the cap (20%). See [Generator fixes](#generator-fixes-for-the-real-camera-failure-modes).
+The class names are defined by `OBJECT_SPECS` in the [generator](blender/generate_synthetic_dataset.py). STL coordinates are interpreted as millimetres and scaled by **0.001** into Blender metres. Import applies the configured Y-up to Z-up transform, welds nearby vertices, recalculates normals, and recentres the meshes on the ground plane. The frozen `dataset/` and `dataset_blenderproc/` were rendered with the legacy `Tube.stl` (skirted, ~116.4 mm); on this branch class 1 is the procedural **`Falcon_Tube.stl`** — an unskirted 50 ml conical tube (29 mm body, pointed conical tip over 21 mm, 34 mm ribbed screw cap, 114.5 mm overall) generated by [`scripts/generate_falcon_tube.py`](scripts/generate_falcon_tube.py). The real 50 ml tubes have a skirt, so `--skirted-tubes` uses `Tube.stl` for the [realistic look](#realistic-look-final-version). The Falcon cap is opaque plastic with a per-instance random colour; loose instances lie on their side (80%) or stand inverted on the cap (20%). See [Generator fixes](#generator-fixes-for-the-real-camera-failure-modes).
 
 The generator orients the holder so the face with the most fitting holes points up. For these meshes, the winning orientation is `-Y` in the orientation search, exposing **four holes** with approximately **14.7 mm radius**. The tube body has approximately **14.5 mm radius** and its tip rests on a hole floor about **9 mm** above the bench.
 
@@ -697,7 +845,7 @@ $$
 
 Here $d$ is insertion depth in metres. This tests the inserted body rather than rejecting a tube because its cap is wider than the hole. In the frozen baseline datasets, each fitting hole was occupied independently with probability **0.75**, with a fallback ensuring at least one tube. **On this branch the fill probability is `HOLE_FILL_PROB = 0.5` with no forced minimum** (see [Generator fixes](#generator-fixes-for-the-real-camera-failure-modes)) — the ControlNet source dataset contains empty holes and fully empty racks. Each loose object is included with probability **0.85**. Holder, tube, and loose-object yaw angles are randomized.
 
-**Material realism caveat:** the two loose rack/stand meshes are deliberately rendered as glass in this baseline. Their assigned material is not evidence that the corresponding physical parts are transparent. Correct this in a future dataset if the real components are opaque plastic.
+**Material and shape of the loose objects:** the default generator renders the rack and the slide holder as glass. In the real photos, the slide holder is solid beige plastic and the rack is clear plastic. **Correction for the old slide holder:** `Slide_holder.stl` is a solid block, and the import step turned it so that it **stood on its short end**. The real holder is open, has slotted walls, and stands with its 75 mm side horizontal. The options `--open-slide-holder`, `--solid-slide-holder` and `--clear-rack` correct this for the [realistic look](#realistic-look-final-version). The older published datasets keep the old look.
 
 ## Dataset and split integrity
 
@@ -1194,11 +1342,11 @@ The publication audit reports dataset integrity and asset sizes. `prepare_public
 
 ## Limitations and next experiments
 
-1. **One real data source.** Real-camera transfer is measured on `ABC-iRobotics/LabWare_Items` only — the 282-frame official test split (whose frames come from the same ten captures as the official train split) and the capture-level `dataset/real_v2/` test split (two held-out captures, 500 frames) — with auto-generated mask annotations (which the dataset card says "must be independently reviewed"). A labelled, session-separated set from the intended robot camera, bench, and lighting is still needed.
+1. **One real data source.** Real-camera transfer is measured on `ABC-iRobotics/LabWare_Items` only — the 282-frame official test split (whose frames come from the same ten captures as the official train split) and the capture-level `dataset/real_v2/` test split (two held-out captures, 500 frames) — with auto-generated mask annotations (which the dataset card says "must be independently reviewed"). Some real tube labels are shifted; we saw this in sessions `0004`, `0005` and `0006`. A labelled, session-separated set from the intended robot camera, bench, and lighting is still needed.
 2. **Shared assets and renderer.** All splits use the same four CAD models and procedural rendering system, and the stylized datasets all pass through one frozen diffusion configuration. This is not an unseen-geometry or unseen-appearance benchmark.
 3. **Limited sample size.** Each synthetic holdout contains only 100 images (the real set 282). Multiple instances within an image are correlated; the tables are point estimates, not statistical certification of a deployment failure rate.
 4. **Approximate annotations.** Vertex-sampled visibility, see-through rather than refracted visibility rays, frame-area filtering, and coordinate clamping at image borders can differ from a manually defined visible silhouette.
-5. **Geometry and materials vs. the physical labware.** `Falcon_Tube.stl` models a 50 ml tube, and the *labelled* real tubes are 50 ml Falcon tubes, so there is no size mismatch for the annotated class. The real scenes also contain 15 ml tubes that are present but **unlabelled**: any detection on them is scored as a false positive, and no synthetic negative models them. The Falcon/empty-hole generator change itself is **not shown to improve real performance**: the distractor model (older `Tube.stl`, always-filled holes; a single seed-42 run) scores 52.81% mAP50–95 on the `real_v2` test captures, against 51.37 ± 1.93% for the 10-seed un-stylized control rendered with the current generator. Glass assignments for the loose stand and rack, mesh wall thickness, liquids, printing, and surface finish need comparison with actual objects.
+5. **Geometry and materials vs. the physical labware.** `Falcon_Tube.stl` has the right size (50 ml) but not the right shape: the real labelled tubes have a skirt. The [realistic look](#realistic-look-final-version) corrects this, the slide holder and the materials. The real scenes also contain 15 ml tubes that are present but **unlabelled**: any detection on them is scored as a false positive. In session `0006` they were not the main cause of the errors. The Falcon/empty-hole generator change itself is **not shown to improve real performance**: the distractor model (older `Tube.stl`, always-filled holes; a single seed-42 run) scores 52.81% mAP50–95 on the `real_v2` test captures, against 51.37 ± 1.93% for the 10-seed un-stylized control rendered with the current generator. Mesh wall thickness, liquids and surface finish still need comparison with actual objects.
 6. **fg-keep < 1.0 relaxes the label guarantee.** At fg-keep 0.5, half of each labelled object's pixels are diffusion output; if the img2img step drifts an edge inside the mask (rare under depth+edge conditioning at strength 0.45, but possible), the OBB no longer describes it exactly. fg-keep 1.0 exists for the strict guarantee; the sweep over fg-keep and strength values is incomplete — only 1.0 and 0.5 at strength 0.45 have published scores.
 7. **Context bias and negatives.** The images always include the main holder. Distractors and loose tubes appear only near the holder; empty scenes, tubes far from the holder, and real clutter are still absent. The splitter intentionally validates a specific 1,000-image, nonempty-label snapshot; a broader dataset needs a versioned configuration rather than bypassing its checks.
 8. **OBB is not robot pose.** Visible-extent tube boxes can cover only the exposed part above an opaque holder. Camera calibration, depth/pose estimation, grasp-point validation, temporal stability, and supervised pick tests remain necessary.

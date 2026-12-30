@@ -1,0 +1,72 @@
+{
+  "dataset": "ABC-iRobotics/LabWare_Items instance_segmentation test split (real UR16e camera)",
+  "split": "test",
+  "images": 282,
+  "instances": 1592,
+  "checkpoint": "/app/local/final/cn_seed0/best.pt",
+  "checkpoint_sha256": "7f558d63b545d3e87a53a0439e6ec8dfdb43614dc4d3cd256c1d3b51f82a7581",
+  "manifest_sha256": "79bdc9507347b62edca3720fd7897c17c016a1b78c0396a939e64ff2bfb130fd",
+  "prediction_overlays": 282,
+  "configuration": {
+    "imgsz": 640,
+    "batch": 16,
+    "device": "0",
+    "workers": 0,
+    "confidence_cutoff": 0.001,
+    "nms_iou": 0.7,
+    "half": false,
+    "ultralytics": "8.4.127",
+    "torch": "2.5.1+cu121",
+    "native_resolution": "1280x800 letterboxed to imgsz"
+  },
+  "overall": {
+    "precision": 0.8525125977776319,
+    "recall": 0.8492260949478697,
+    "mAP50": 0.8861778171820137,
+    "mAP50-95": 0.6845216045629778
+  },
+  "per_class": [
+    {
+      "class_id": 0,
+      "name": "Tube_Holder",
+      "instances": 282,
+      "precision": 0.9602000349659159,
+      "recall": 0.9410744916873621,
+      "mAP50": 0.9728076634230916,
+      "mAP50-95": 0.8080752165191611
+    },
+    {
+      "class_id": 1,
+      "name": "Glass_Tube",
+      "instances": 468,
+      "precision": 0.575890185938196,
+      "recall": 0.8547008547008547,
+      "mAP50": 0.7605913644082887,
+      "mAP50-95": 0.5310461334728825
+    },
+    {
+      "class_id": 2,
+      "name": "Slide_Holder",
+      "instances": 560,
+      "precision": 0.9229335352423506,
+      "recall": 0.9125,
+      "mAP50": 0.9456895477280876,
+      "mAP50-95": 0.7246620224276453
+    },
+    {
+      "class_id": 3,
+      "name": "Eppendorf_Rack",
+      "instances": 282,
+      "precision": 0.951026634964065,
+      "recall": 0.6886290334032622,
+      "mAP50": 0.865622693168587,
+      "mAP50-95": 0.6743030458322221
+    }
+  ],
+  "speed_ms_per_image": {
+    "preprocess": 0.5478453297700658,
+    "inference": 3.906792038988181,
+    "loss": 0.0003373546060690729,
+    "postprocess": 2.1476487766042913
+  }
+}

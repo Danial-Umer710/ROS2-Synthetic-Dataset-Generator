@@ -1,0 +1,72 @@
+{
+  "dataset": "ABC-iRobotics/LabWare_Items instance_segmentation test split (real UR16e camera)",
+  "split": "test",
+  "images": 500,
+  "instances": 2990,
+  "checkpoint": "/app/local/final/cn_seed5/best.pt",
+  "checkpoint_sha256": "ac6efe232d0fe9a03d92c22f0c934e60a36b23210658e5888f579e13697e8c63",
+  "manifest_sha256": "bdabc4ba87d6f0fe6b091ded225551e81ec581e642a56b9965d1cb28f3c2ae76",
+  "prediction_overlays": 500,
+  "configuration": {
+    "imgsz": 640,
+    "batch": 16,
+    "device": "0",
+    "workers": 0,
+    "confidence_cutoff": 0.001,
+    "nms_iou": 0.7,
+    "half": false,
+    "ultralytics": "8.4.127",
+    "torch": "2.5.1+cu121",
+    "native_resolution": "1280x800 letterboxed to imgsz"
+  },
+  "overall": {
+    "precision": 0.8716269487622769,
+    "recall": 0.8579988732892967,
+    "mAP50": 0.9278822830201322,
+    "mAP50-95": 0.7399476040018077
+  },
+  "per_class": [
+    {
+      "class_id": 0,
+      "name": "Tube_Holder",
+      "instances": 500,
+      "precision": 0.9548679566813882,
+      "recall": 0.948,
+      "mAP50": 0.9846899521880241,
+      "mAP50-95": 0.8213083703861723
+    },
+    {
+      "class_id": 1,
+      "name": "Glass_Tube",
+      "instances": 994,
+      "precision": 0.6323663811916524,
+      "recall": 0.9275653923541247,
+      "mAP50": 0.9015341119662588,
+      "mAP50-95": 0.5874430822270428
+    },
+    {
+      "class_id": 2,
+      "name": "Slide_Holder",
+      "instances": 996,
+      "precision": 0.9337706547022182,
+      "recall": 0.9484301008030621,
+      "mAP50": 0.9825177326470962,
+      "mAP50-95": 0.8569009264983791
+    },
+    {
+      "class_id": 3,
+      "name": "Eppendorf_Rack",
+      "instances": 500,
+      "precision": 0.9655028024738485,
+      "recall": 0.608,
+      "mAP50": 0.8427873352791497,
+      "mAP50-95": 0.6941380368956368
+    }
+  ],
+  "speed_ms_per_image": {
+    "preprocess": 0.4431632840023667,
+    "inference": 4.84102293000069,
+    "loss": 0.0003684580005938187,
+    "postprocess": 2.6851166099913826
+  }
+}

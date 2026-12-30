@@ -10,6 +10,7 @@ requirements.txt text eol=lf
 /weights/blenderproc/*.pt -text
 /weights/controlnet/*.pt -text
 /weights/controlnet_fg05/*.pt -text
+/weights/controlnet_realistic/*.pt -text
 /dataset_controlnet/** -text
 /dataset_controlnet_fg05/** -text
 mixed_datasets/** -text

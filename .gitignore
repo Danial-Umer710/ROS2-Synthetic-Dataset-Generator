@@ -321,6 +321,16 @@ assets/*.jpg
 # Seed-repeat runs: publish metrics/predictions JSON only, not per-frame overlays or val plots
 /results/controlnet/seed_repeats/*/predictions/
 /results/controlnet/seed_repeats/*/yolo_val/
+# Realistic look (final version)
+!/weights/controlnet_realistic/
+!/weights/controlnet_realistic/*.pt
+!/results/controlnet_realistic/
+/results/controlnet_realistic/**
+!/results/controlnet_realistic/**/
+!/results/controlnet_realistic/*.jpg
+!/results/controlnet_realistic/**/*.json
+!/results/controlnet_realistic/**/*.csv
+!/results/controlnet_realistic/**/*.md
 # Sim+Real mixture experiment: publish per-run metrics, the summary and the curve only
 !/results/mixed/
 /results/mixed/**

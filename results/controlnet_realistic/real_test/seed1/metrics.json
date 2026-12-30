@@ -1,0 +1,72 @@
+{
+  "dataset": "ABC-iRobotics/LabWare_Items instance_segmentation test split (real UR16e camera)",
+  "split": "test",
+  "images": 282,
+  "instances": 1592,
+  "checkpoint": "/app/local/final/cn_seed1/best.pt",
+  "checkpoint_sha256": "b8b1015e4815449aa6e0bb045ec57b27cc9dc50d062e92b9f65f2c8340bcf6ac",
+  "manifest_sha256": "79bdc9507347b62edca3720fd7897c17c016a1b78c0396a939e64ff2bfb130fd",
+  "prediction_overlays": 282,
+  "configuration": {
+    "imgsz": 640,
+    "batch": 16,
+    "device": "0",
+    "workers": 0,
+    "confidence_cutoff": 0.001,
+    "nms_iou": 0.7,
+    "half": false,
+    "ultralytics": "8.4.127",
+    "torch": "2.5.1+cu121",
+    "native_resolution": "1280x800 letterboxed to imgsz"
+  },
+  "overall": {
+    "precision": 0.873682586530049,
+    "recall": 0.8307508020938873,
+    "mAP50": 0.8906496281123525,
+    "mAP50-95": 0.6772043344670993
+  },
+  "per_class": [
+    {
+      "class_id": 0,
+      "name": "Tube_Holder",
+      "instances": 282,
+      "precision": 0.9810710989124629,
+      "recall": 0.9326241134751773,
+      "mAP50": 0.96844488110515,
+      "mAP50-95": 0.7898095379754941
+    },
+    {
+      "class_id": 1,
+      "name": "Glass_Tube",
+      "instances": 468,
+      "precision": 0.6208642062618842,
+      "recall": 0.8611111111111112,
+      "mAP50": 0.7798997611911509,
+      "mAP50-95": 0.547962910750823
+    },
+    {
+      "class_id": 2,
+      "name": "Slide_Holder",
+      "instances": 560,
+      "precision": 0.9550116052074851,
+      "recall": 0.8767857142857143,
+      "mAP50": 0.9453153999054121,
+      "mAP50-95": 0.6977517797640426
+    },
+    {
+      "class_id": 3,
+      "name": "Eppendorf_Rack",
+      "instances": 282,
+      "precision": 0.9377834357383639,
+      "recall": 0.6524822695035462,
+      "mAP50": 0.8689384702476968,
+      "mAP50-95": 0.6732931093780368
+    }
+  ],
+  "speed_ms_per_image": {
+    "preprocess": 0.4820421950268049,
+    "inference": 4.176480177328755,
+    "loss": 0.00035441490123461244,
+    "postprocess": 2.223270024822999
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "dataset": "ABC-iRobotics/LabWare_Items instance_segmentation test split (real UR16e camera)",
+  "split": "test",
+  "images": 500,
+  "instances": 2990,
+  "checkpoint": "/app/local/final/cn_seed6/best.pt",
+  "checkpoint_sha256": "ee4e1a8883502e319f10f976a927a2e7fd87b41a96fb0bd6d9da20f251407f0d",
+  "manifest_sha256": "bdabc4ba87d6f0fe6b091ded225551e81ec581e642a56b9965d1cb28f3c2ae76",
+  "prediction_overlays": 500,
+  "configuration": {
+    "imgsz": 640,
+    "batch": 16,
+    "device": "0",
+    "workers": 0,
+    "confidence_cutoff": 0.001,
+    "nms_iou": 0.7,
+    "half": false,
+    "ultralytics": "8.4.127",
+    "torch": "2.5.1+cu121",
+    "native_resolution": "1280x800 letterboxed to imgsz"
+  },
+  "overall": {
+    "precision": 0.8810002990487129,
+    "recall": 0.9019331537853164,
+    "mAP50": 0.9527190763910623,
+    "mAP50-95": 0.763610374526308
+  },
+  "per_class": [
+    {
+      "class_id": 0,
+      "name": "Tube_Holder",
+      "instances": 500,
+      "precision": 0.9623675846418681,
+      "recall": 0.962,
+      "mAP50": 0.989317157277918,
+      "mAP50-95": 0.8484390010012655
+    },
+    {
+      "class_id": 1,
+      "name": "Glass_Tube",
+      "instances": 994,
+      "precision": 0.6256313315017284,
+      "recall": 0.9336016096579477,
+      "mAP50": 0.9087490027157593,
+      "mAP50-95": 0.5938673012156259
+    },
+    {
+      "class_id": 2,
+      "name": "Slide_Holder",
+      "instances": 996,
+      "precision": 0.9606495988325107,
+      "recall": 0.9206827309236948,
+      "mAP50": 0.9800009108254861,
+      "mAP50-95": 0.8535884042092254
+    },
+    {
+      "class_id": 3,
+      "name": "Eppendorf_Rack",
+      "instances": 500,
+      "precision": 0.9753526812187443,
+      "recall": 0.7914482745596231,
+      "mAP50": 0.9328092347450859,
+      "mAP50-95": 0.7585467916791155
+    }
+  ],
+  "speed_ms_per_image": {
+    "preprocess": 0.453963981997731,
+    "inference": 4.750870535997819,
+    "loss": 0.000661481997667579,
+    "postprocess": 2.92011470399666
+  }
+}

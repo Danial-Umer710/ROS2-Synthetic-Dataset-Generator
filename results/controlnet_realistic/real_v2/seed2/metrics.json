@@ -1,0 +1,72 @@
+{
+  "dataset": "ABC-iRobotics/LabWare_Items instance_segmentation test split (real UR16e camera)",
+  "split": "test",
+  "images": 500,
+  "instances": 2990,
+  "checkpoint": "/app/local/final/cn_seed2/best.pt",
+  "checkpoint_sha256": "9687d9f9af23132499eb73c72eb050ecf80fe3c6e5f23d3c4799f1bf0389a643",
+  "manifest_sha256": "bdabc4ba87d6f0fe6b091ded225551e81ec581e642a56b9965d1cb28f3c2ae76",
+  "prediction_overlays": 500,
+  "configuration": {
+    "imgsz": 640,
+    "batch": 16,
+    "device": "0",
+    "workers": 0,
+    "confidence_cutoff": 0.001,
+    "nms_iou": 0.7,
+    "half": false,
+    "ultralytics": "8.4.127",
+    "torch": "2.5.1+cu121",
+    "native_resolution": "1280x800 letterboxed to imgsz"
+  },
+  "overall": {
+    "precision": 0.8773769848432166,
+    "recall": 0.907531935790707,
+    "mAP50": 0.9551723126028088,
+    "mAP50-95": 0.7640298408466941
+  },
+  "per_class": [
+    {
+      "class_id": 0,
+      "name": "Tube_Holder",
+      "instances": 500,
+      "precision": 0.9232418355413673,
+      "recall": 0.98,
+      "mAP50": 0.988926383406433,
+      "mAP50-95": 0.830753267644473
+    },
+    {
+      "class_id": 1,
+      "name": "Glass_Tube",
+      "instances": 994,
+      "precision": 0.656265781227203,
+      "recall": 0.9285714285714286,
+      "mAP50": 0.9085529219191824,
+      "mAP50-95": 0.5984837007011191
+    },
+    {
+      "class_id": 2,
+      "name": "Slide_Holder",
+      "instances": 996,
+      "precision": 0.9499870915582099,
+      "recall": 0.9535563145913997,
+      "mAP50": 0.9835859709860344,
+      "mAP50-95": 0.8610659574920231
+    },
+    {
+      "class_id": 3,
+      "name": "Eppendorf_Rack",
+      "instances": 500,
+      "precision": 0.980013231046086,
+      "recall": 0.768,
+      "mAP50": 0.9396239740995856,
+      "mAP50-95": 0.7658164375491617
+    }
+  ],
+  "speed_ms_per_image": {
+    "preprocess": 0.41961818599520484,
+    "inference": 5.041364077997059,
+    "loss": 0.00037990400232956745,
+    "postprocess": 2.3137301419919822
+  }
+}

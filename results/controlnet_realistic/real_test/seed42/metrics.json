@@ -1,0 +1,72 @@
+{
+  "dataset": "ABC-iRobotics/LabWare_Items instance_segmentation test split (real UR16e camera)",
+  "split": "test",
+  "images": 282,
+  "instances": 1592,
+  "checkpoint": "/app/local/final/cn_seed42/best.pt",
+  "checkpoint_sha256": "6b91625ae6779d395473c6bc8056d615b1c5f956b27addcc2c5eab20347df3c4",
+  "manifest_sha256": "79bdc9507347b62edca3720fd7897c17c016a1b78c0396a939e64ff2bfb130fd",
+  "prediction_overlays": 282,
+  "configuration": {
+    "imgsz": 640,
+    "batch": 16,
+    "device": "0",
+    "workers": 0,
+    "confidence_cutoff": 0.001,
+    "nms_iou": 0.7,
+    "half": false,
+    "ultralytics": "8.4.127",
+    "torch": "2.5.1+cu121",
+    "native_resolution": "1280x800 letterboxed to imgsz"
+  },
+  "overall": {
+    "precision": 0.865926239747238,
+    "recall": 0.823807158196803,
+    "mAP50": 0.8830796056873508,
+    "mAP50-95": 0.6770233759734383
+  },
+  "per_class": [
+    {
+      "class_id": 0,
+      "name": "Tube_Holder",
+      "instances": 282,
+      "precision": 0.9366851504448312,
+      "recall": 0.8918451952166824,
+      "mAP50": 0.9577966364897383,
+      "mAP50-95": 0.7868670640048312
+    },
+    {
+      "class_id": 1,
+      "name": "Glass_Tube",
+      "instances": 468,
+      "precision": 0.6216802657567488,
+      "recall": 0.8632478632478633,
+      "mAP50": 0.7824995312935485,
+      "mAP50-95": 0.5391785646689804
+    },
+    {
+      "class_id": 2,
+      "name": "Slide_Holder",
+      "instances": 560,
+      "precision": 0.9428710929077517,
+      "recall": 0.9035714285714286,
+      "mAP50": 0.9450568334449495,
+      "mAP50-95": 0.7149503552887523
+    },
+    {
+      "class_id": 3,
+      "name": "Eppendorf_Rack",
+      "instances": 282,
+      "precision": 0.96246844987962,
+      "recall": 0.6365641457512374,
+      "mAP50": 0.8469654215211668,
+      "mAP50-95": 0.6670975199311896
+    }
+  ],
+  "speed_ms_per_image": {
+    "preprocess": 0.4725111914902958,
+    "inference": 3.7375050035392734,
+    "loss": 0.00033626240613731615,
+    "postprocess": 2.445762822680216
+  }
+}
