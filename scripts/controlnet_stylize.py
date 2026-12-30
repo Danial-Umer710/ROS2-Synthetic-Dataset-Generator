@@ -35,6 +35,7 @@ NEGATIVE = ("cartoon, render, cgi, illustration, blurry, deformed, extra objects
             "text, watermark, logo")
 MASK_DILATE_PX = 3
 MASK_FEATHER_PX = 2
+GLASS_SLIDE = "Glass_Slide"      # object name in the scene JSON
 
 
 def index_edges(index):
@@ -55,7 +56,17 @@ def fg_alpha(dataset, stem, index):
     """Feathered alpha mask of all labelled objects from the object-index pass."""
     scene = json.loads((Path(dataset) / "scene" / f"{stem}.json").read_text())
     labelled = {o["pass_index"] for o in scene["objects"] if o["labelled"]}
-    m = np.isin(np.rint(index).astype(np.int32), list(labelled)).astype(np.float32)
+    return soft_mask(index, labelled)
+
+
+def slide_alpha(dataset, stem, index):
+    """The same soft mask for the unlabelled glass microscope slide (all zero without a slide)."""
+    scene = json.loads((Path(dataset) / "scene" / f"{stem}.json").read_text())
+    return soft_mask(index, {o["pass_index"] for o in scene["objects"] if o["name"] == GLASS_SLIDE})
+
+
+def soft_mask(index, ids):
+    m = np.isin(np.rint(index).astype(np.int32), list(ids)).astype(np.float32)
     m = cv2.dilate(m, np.ones((2 * MASK_DILATE_PX + 1,) * 2, np.uint8))
     return cv2.GaussianBlur(m, (2 * MASK_FEATHER_PX + 1,) * 2, 0)
 
@@ -76,11 +87,15 @@ def stylize_frame(pipe, dataset, stem, strength, cfg):
                width=w, height=h, generator=gen).images[0]
     styl = np.asarray(out, dtype=np.float32)
     alpha = fg_alpha(dataset, stem, passes["index"])[..., None] * cfg["fg_keep"]
+    if cfg.get("keep_glass_slide"):
+        alpha = np.maximum(alpha, slide_alpha(dataset, stem, passes["index"])[..., None])
     return np.clip(alpha * rgb + (1.0 - alpha) * styl + 0.5, 0, 255).astype(np.uint8)
 
 
 def run_config(pipe, dataset, stems, cfg, out_root):
     name = f"s{cfg['strength']:.2f}_fg{cfg['fg_keep']:.2f}".replace(".", "")
+    if cfg.get("keep_glass_slide"):
+        name += "_slide"
     images_dir = out_root / name / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
     times, records = [], []
@@ -135,6 +150,8 @@ def main():
     ap.add_argument("--grid", type=float, nargs="*", default=None)
     ap.add_argument("--fg-keep", type=float, default=1.0,
                     help="original-pixel blend inside labelled masks (1.0 = hard label guarantee)")
+    ap.add_argument("--keep-glass-slide", action="store_true",
+                    help="keep 100%% of the original pixels of the unlabelled glass slide (off by default)")
     ap.add_argument("--steps", type=int, default=25)
     ap.add_argument("--guidance", type=float, default=6.0)
     ap.add_argument("--depth-scale", type=float, default=1.0)
@@ -150,6 +167,8 @@ def main():
     cfg = {"prompt": PROMPT, "negative": NEGATIVE, "steps": args.steps,
            "guidance_scale": args.guidance, "control_scale": [args.depth_scale, args.edge_scale],
            "control_end": [1.0, 0.8], "fg_keep": args.fg_keep, "seed_base": args.seed}
+    if args.keep_glass_slide:
+        cfg["keep_glass_slide"] = True
     pipe = load_pipeline(local_paths())
     strengths = args.grid if args.grid else [args.strength]
     names = [run_config(pipe, dataset, stems, {**cfg, "strength": s}, out_root) for s in strengths]
